@@ -11,6 +11,7 @@ use ghx_grid::direction::GridDirection;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_grid::position::{GridDelta, GridPosition};
 use ghx_grid::regular_grid::RegularGrid;
+use ghx_grid::rotation::GridRotation;
 
 const SIZES_2D: [(u32, u32); 7] = [(1, 1), (2, 2), (1, 6), (6, 1), (5, 4), (3, 7), (4, 10)];
 const SIZES_3D: [(u32, u32, u32); 5] = [(1, 1, 1), (2, 2, 2), (3, 4, 2), (4, 1, 6), (3, 2, 5)];
@@ -173,6 +174,8 @@ fn a_full_turn_changes_nothing() {
             }
             let angle = std::f32::consts::TAU * index as f32 / turns.len() as f32;
             assert!((rotation.rad() - angle).abs() < 0.0001);
+            let rotation: GridRotation = rotation.into();
+            assert!((rotation.rad() - angle).abs() < 0.0001, "{rotation:?}");
         }
     }
     check(Cartesian2D);

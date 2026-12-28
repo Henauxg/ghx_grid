@@ -17,6 +17,8 @@ default = ["reflect", "debug-plugin"]
 reflect = ["ghx_grid/reflect"]
 # Enables some serde derives in ghx_grid
 serde = ["ghx_grid/serde"]
+# Enables the module `pathfinding` of ghx_grid
+pathfinding = ["ghx_grid/pathfinding"]
 # Compiles the grid debug plugin and its systems
 debug-plugin = [
     "bevy/bevy_gizmos",

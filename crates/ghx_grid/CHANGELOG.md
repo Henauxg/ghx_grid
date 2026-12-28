@@ -2,7 +2,7 @@
 
 ## Version 0.11.0 (unreleased)
 
-This version adds hex grids, in 2D and 3D. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
+This version adds hex grids in 2D and 3D, shapes that cover several cells, and pathfinding. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
 
 ### Added
 
@@ -10,6 +10,8 @@ This version adds hex grids, in 2D and 3D. It renames many items, without deprec
 - `OddRowCountError`, because the rows of a hex grid can only loop if their number is even. The method that makes them loop returns a `Result`: `looping_y` in 2D and `looping_z` in 3D. Reading a grid with `serde` checks the number of rows too
 - `AxialPosition`, and the trait `HexCoordinates` that converts positions into axial coordinates and back
 - `GridRotation`, a rotation on a square or a hex grid
+- `CellShape`, a set of cells that moves and turns, such as a rectangle, a box or a hex disc. `RegularGrid::place` and `RegularGrid::place_clipped` return the cells that it covers
+- The module `pathfinding`, behind the feature of the same name: `astar`, `nearest` and `reachable`, for actors that implement the trait `Movement`
 - `IntoIterator` for `&GridData` and `&mut GridData`
 - `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`
 - `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`

@@ -42,6 +42,41 @@ assert_eq!(grid.step(start, HexDirection::Up), Some(GridPosition::new(1, 1, 2)))
 assert_eq!(grid.distance(start, GridPosition::new(3, 1, 4)), 4);
 ```
 
+A `CellShape` covers several cells, such as the body of a large actor or the cells of a spell. It can turn, and `RegularGrid::place` tells whether it fits in the grid:
+
+```rust
+use ghx_grid::cartesian::rotation::CartesianRotation;
+use ghx_grid::cell_shape::CellShape;
+use ghx_grid::position::GridPosition;
+use ghx_grid::regular_grid::RegularGrid;
+
+let grid = RegularGrid::new_cartesian_2d(8, 4);
+let ogre = CellShape::rect(2, 2);
+let rotation = CartesianRotation::Rot0;
+assert!(grid.place(GridPosition::new_xy(6, 2), &ogre, rotation).is_some());
+assert!(grid.place(GridPosition::new_xy(7, 2), &ogre, rotation).is_none());
+```
+
+## Pathfinding
+
+The feature `pathfinding` adds the module of the same name. Implement its trait `Movement` to say which moves an actor can make and what they cost. Then call:
+
+- `astar` for the cheapest path to a cell
+- `nearest` for the cheapest path to a cell that passes a test
+- `reachable` for every cell within a movement budget
+
+Three examples print their result to the terminal:
+
+| Example | Content |
+| --- | --- |
+| [`pawn`](examples/pawn.rs) | An actor that climbs 3D tiles |
+| [`horse`](examples/horse.rs) | An actor of two cells that needs room to turn |
+| [`alternating_diagonals`](examples/alternating_diagonals.rs) | Diagonals that alternately cost 1 and 2 |
+
+```sh
+cargo run -p ghx_grid --features pathfinding --example pawn
+```
+
 ## Cargo features
 
 *Find the list and description in [Cargo.toml](Cargo.toml)*

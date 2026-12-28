@@ -22,11 +22,14 @@
 //! ```
 
 pub mod cartesian;
+pub mod cell_shape;
 pub mod coordinate_system;
 pub mod direction;
 pub mod grid;
 pub mod grid_data;
 pub mod hex;
+#[cfg(feature = "pathfinding")]
+pub mod pathfinding;
 pub mod position;
 pub mod regular_grid;
 pub mod rotation;

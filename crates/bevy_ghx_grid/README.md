@@ -39,6 +39,7 @@ commands.spawn((
 - `debug-plugin` *[default]*: compiles the grid debug plugin and its systems.
 - `reflect` *[default]*: enables `ghx_grid` reflect feature.
 - `serde`: enables the `serde` feature of `ghx_grid`.
+- `pathfinding`: enables the `pathfinding` feature of `ghx_grid`.
 
 *See also the [main crate](https://github.com/Henauxg/ghx_grid/tree/main/crates/ghx_grid#cargo-features) cargo features*
 

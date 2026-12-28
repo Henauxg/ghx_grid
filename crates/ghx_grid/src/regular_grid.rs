@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cartesian::coordinates::{Cartesian2D, Cartesian3D, CartesianCoordinates};
 use crate::cartesian::direction::CartesianDirection;
+use crate::cell_shape::CellShape;
 use crate::coordinate_system::CoordinateSystem;
 use crate::grid::{CellRef, Grid, GridIndex};
 use crate::grid_data::GridData;
@@ -441,6 +442,46 @@ impl<C: CoordinateSystem> RegularGrid<C> {
             self.step(pos, direction)
         })
         .take_while(move |&pos| pos != from)
+    }
+
+    /// Returns the cells that `shape` covers when its anchor is on `anchor`, or `None` if one of
+    /// them or the anchor is outside the grid.
+    ///
+    /// If the shape is larger than an axis that loops, it covers some cells more than once.
+    #[must_use]
+    pub fn place<'a>(
+        &'a self,
+        anchor: GridPosition,
+        shape: &'a CellShape<C>,
+        rotation: C::Rotation,
+    ) -> Option<impl Iterator<Item = GridPosition> + Clone + 'a> {
+        let cells = self.shape_cells(anchor, shape, rotation);
+        let fits = self.contains(anchor) && cells.clone().all(|cell| cell.is_some());
+        fits.then(|| cells.flatten())
+    }
+
+    /// Returns the cells that `shape` covers when its anchor is on `anchor`, without those that are
+    /// outside the grid. If the anchor is outside the grid, there are none.
+    ///
+    /// If the shape is larger than an axis that loops, it covers some cells more than once.
+    pub fn place_clipped<'a>(
+        &'a self,
+        anchor: GridPosition,
+        shape: &'a CellShape<C>,
+        rotation: C::Rotation,
+    ) -> impl Iterator<Item = GridPosition> + Clone + 'a {
+        self.shape_cells(anchor, shape, rotation).flatten()
+    }
+
+    #[inline]
+    fn shape_cells<'a>(
+        &'a self,
+        anchor: GridPosition,
+        shape: &'a CellShape<C>,
+        rotation: C::Rotation,
+    ) -> impl Iterator<Item = Option<GridPosition>> + Clone + 'a {
+        let offsets = shape.offsets(rotation).iter();
+        offsets.map(move |&offset| self.offset(anchor, self.coord_system.offset_at(anchor, offset)))
     }
 
     /// Returns the number of steps between two cells, without obstacles. The shortest way can cross
