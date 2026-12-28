@@ -17,8 +17,11 @@ use crate::hex::rotation::HexRotation;
 
 /// A counter-clockwise rotation that keeps the cells aligned with the grid.
 ///
-/// The default value is no rotation.
-pub trait Rotation: Copy + Debug + Default + Eq + Hash + Send + Sync + 'static {
+/// The default value is no rotation. Convert a rotation into a [`GridRotation`] to store it without
+/// the type of its coordinate system.
+pub trait Rotation:
+    Copy + Debug + Default + Eq + Hash + Into<GridRotation> + Send + Sync + 'static
+{
     /// Every rotation. It starts with no rotation, and each one turns one step more than the
     /// previous one.
     const ALL: &'static [Self];

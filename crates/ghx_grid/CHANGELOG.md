@@ -14,7 +14,7 @@ This version adds hex grids, in 2D and 3D. It renames many items, without deprec
 - `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`
 - `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`
 - `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at`, `check_looping` and the `Rotation` type
-- The `Rotation` trait and `CartesianRotation`
+- The `Rotation` trait and `CartesianRotation`. Every rotation converts into a `GridRotation`
 - `serde` support for `CartesianDirection`
 - `Debug`, `PartialEq` and `Eq` for `RegularGrid` and `GridData`
 - `PartialEq`, `Eq` and `Hash` for `Cartesian2D` and `Cartesian3D`, and `Hash` for `GridDelta`
