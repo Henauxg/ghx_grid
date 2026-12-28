@@ -5,3 +5,6 @@ members = [
 	"crates/ghx_grid",      # Lib
 	"crates/bevy_ghx_grid", # Bevy plugin
 ]
+
+[workspace.lints.rust]
+missing_docs = "deny"

@@ -1,5 +1,30 @@
 # Changelog
 
+## Version 0.11.0 (unreleased)
+
+- Updated to `ghx_grid` v0.11.0. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the renamed types, such as `CartesianGrid`, which is now `RegularGrid`.
+- Renamed `DebugGridView::node_size` to `cell_size`, and the `node_size` parameter of the `get_translation_from_grid_*` functions in the same way
+- Fixed the markers, which were drawn twice in an app with one `GridDebugPlugin` for 2D grids and one for 3D grids
+- Fixed the outline of a marker on a grid that is turned or scaled, which could turn the wrong way or have the wrong size
+- Fixed the lines of a grid that is a child of another entity, which ignored the transform of its parents
+- Markers now move when `GridMarker::pos` or `DebugGridView::cell_size` changes, or when they become children of another grid. On a grid that has a `DebugGridView`, the plugin also sets the translation of a marker that you spawn with a `Transform`. It keeps the rotation and the scale.
+- The lines now use the gizmo settings of `GridViewGizmoGroup`, and the markers those of `MarkersGroup`. Settings of the default group no longer apply to them.
+- The lines are now drawn in `PostUpdate`, after the transforms are propagated, instead of in `Update`
+- Added `Clone`, `Copy` and `Debug` to the public types, and `PartialEq` to the components, the bundles and `MarkerDespawnEvent`
+- `GridMarker` is now `#[non_exhaustive]`: create it with `GridMarker::new` or `spawn_marker`
+- `DebugGridView::new` no longer takes `bool` parameters. It displays the grid and its markers:
+
+```rust
+// 0.10
+let view = DebugGridView::new(false, true, color, node_size);
+
+// 0.11
+let view = DebugGridView {
+    display_grid: false,
+    ..DebugGridView::new(color, cell_size)
+};
+```
+
 ## Version 0.10.0 (2026-10-13)
 
 - Update to use `ghx_grid` v0.10.0 and `bevy` 0.20.0

@@ -4,7 +4,7 @@
 
 [![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://github.com/bevyengine/bevy/blob/main/docs/plugins_guidelines.md#main-branch-tracking)
 [![bevy_ghx_grid on crates.io](https://img.shields.io/crates/v/bevy_ghx_grid)](https://crates.io/crates/bevy_ghx_grid)
-[![bevy_ghx_grid on docs.io](https://docs.rs/bevy_ghx_grid/badge.svg)](https://docs.rs/bevy_ghx_grid)
+[![bevy_ghx_grid on docs.rs](https://docs.rs/bevy_ghx_grid/badge.svg)](https://docs.rs/bevy_ghx_grid)
 
 Uses and exports [`ghx_grid`](https://github.com/Henauxg/ghx_grid/tree/main/crates/ghx_grid), as well as additional plugins and utilities dedicated to [`Bevy`](https://github.com/bevyengine/bevy).
 
@@ -12,11 +12,21 @@ Uses and exports [`ghx_grid`](https://github.com/Henauxg/ghx_grid/tree/main/crat
 
 ## Grid debug plugin
 
-`GridDebugPlugin` provides debug utilities for the grid-types within `ghx_grid`:
-  - Can draw a debug view of any 2d/3d grid
-  - Can draw debug markers on any cells of a grid (controlled via bevy events)
+`GridDebugPlugin` draws the square grids of `ghx_grid`, for debugging:
+  - the lines of a 2D or 3D grid
+  - markers on some of its cells. `spawn_marker` adds a marker, and a `MarkerDespawnEvent` message removes markers.
 
-Use it by inserting a `DebugGridView3d` bundle on your `Grid` entity (or `DebugGridView2d`, depending on your Bevy Camera).
+Add one plugin for each coordinate system that you use, then add `DebugGridView3d` to the entity of the grid. With a `Camera2d`, add `DebugGridView2d` instead:
+
+```rust
+app.add_plugins(GridDebugPlugin::<Cartesian3D>::new());
+
+commands.spawn((
+    RegularGrid::new_cartesian_3d(8, 2, 8),
+    DebugGridView3d,
+    Transform::default(),
+));
+```
 
 <p align="center">
   <img alt="debug_grid_and_markers" src="docs/assets/debug_grid_and_markers.png" width="60%">
@@ -28,6 +38,7 @@ Use it by inserting a `DebugGridView3d` bundle on your `Grid` entity (or `DebugG
 
 - `debug-plugin` *[default]*: compiles the grid debug plugin and its systems.
 - `reflect` *[default]*: enables `ghx_grid` reflect feature.
+- `serde`: enables the `serde` feature of `ghx_grid`.
 
 *See also the [main crate](https://github.com/Henauxg/ghx_grid/tree/main/crates/ghx_grid#cargo-features) cargo features*
 
@@ -35,6 +46,7 @@ Use it by inserting a `DebugGridView3d` bundle on your `Grid` entity (or `DebugG
 
 | **bevy_ghx_grid** | **ghx_grid** | **bevy** |
 | :---------------- | :----------- | :------- |
+| 0.11              | 0.11         | 0.20     |
 | 0.10              | 0.10         | 0.20     |
 | 0.9               | 0.9          | 0.19     |
 | 0.8               | 0.8          | 0.18     |

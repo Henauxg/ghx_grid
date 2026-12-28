@@ -1,0 +1,455 @@
+//! Grids that are a box of cells.
+
+use std::ops::Range;
+use std::{fmt, iter};
+
+#[cfg(feature = "bevy")]
+use bevy::ecs::component::Component;
+#[cfg(feature = "reflect")]
+use bevy::ecs::reflect::ReflectComponent;
+#[cfg(feature = "reflect")]
+use bevy::reflect::Reflect;
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+use crate::cartesian::coordinates::{Cartesian2D, Cartesian3D, CartesianCoordinates};
+use crate::cartesian::direction::CartesianDirection;
+use crate::coordinate_system::CoordinateSystem;
+use crate::grid::{CellRef, Grid, GridIndex};
+use crate::grid_data::GridData;
+use crate::position::{GridDelta, GridPosition};
+
+/// The size of a box of cells, its coordinate system, and which of its axes loop.
+///
+/// The first and the last cell of an axis that loops are neighbours. If such an axis has one cell,
+/// this cell is its own neighbour. If it has two, each one is the neighbour of the other in both
+/// directions.
+///
+/// The number of cells must fit in a `usize`, and the number of cells on each axis in an `i32`, as
+/// the differences between positions do. Nothing checks this, so limit the sizes that a program
+/// reads from a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "bevy", derive(Component, Default))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct RegularGrid<C: CoordinateSystem> {
+    size_x: u32,
+    size_y: u32,
+    size_z: u32,
+    looping_x: bool,
+    looping_y: bool,
+    looping_z: bool,
+    coord_system: C,
+}
+
+impl RegularGrid<Cartesian2D> {
+    /// Creates a 2D square grid. No axis loops.
+    #[must_use]
+    pub fn new_cartesian_2d(size_x: u32, size_y: u32) -> Self {
+        Self::new(size_x, size_y, 1, Cartesian2D)
+    }
+}
+
+impl RegularGrid<Cartesian3D> {
+    /// Creates a 3D square grid. No axis loops.
+    #[must_use]
+    pub fn new_cartesian_3d(size_x: u32, size_y: u32, size_z: u32) -> Self {
+        Self::new(size_x, size_y, size_z, Cartesian3D)
+    }
+
+    /// Makes the Z axis loop.
+    #[must_use]
+    pub fn looping_z(mut self) -> Self {
+        self.looping_z = true;
+        self
+    }
+}
+
+impl<C: CartesianCoordinates> RegularGrid<C> {
+    /// Makes the X axis loop.
+    #[must_use]
+    pub fn looping_x(mut self) -> Self {
+        self.looping_x = true;
+        self
+    }
+
+    /// Makes the Y axis loop.
+    #[must_use]
+    pub fn looping_y(mut self) -> Self {
+        self.looping_y = true;
+        self
+    }
+
+    /// Returns the approximate direction in which `to` is, seen from `from`.
+    ///
+    /// If several coordinates differ, X comes before Y, and Y before Z. It does not take the axes
+    /// that loop into account. Returns `None` for the same cell, or if one is outside the grid.
+    #[must_use]
+    pub fn direction(&self, from: GridIndex, to: GridIndex) -> Option<CartesianDirection> {
+        let from = self.pos_from_index(from)?;
+        let to = self.pos_from_index(to)?;
+        if from.x < to.x {
+            Some(CartesianDirection::XForward)
+        } else if from.x > to.x {
+            Some(CartesianDirection::XBackward)
+        } else if from.y < to.y {
+            Some(CartesianDirection::YForward)
+        } else if from.y > to.y {
+            Some(CartesianDirection::YBackward)
+        } else if from.z < to.z {
+            Some(CartesianDirection::ZForward)
+        } else if from.z > to.z {
+            Some(CartesianDirection::ZBackward)
+        } else {
+            None
+        }
+    }
+}
+
+impl<C: CoordinateSystem> RegularGrid<C> {
+    /// Creates a grid with any coordinate system. No axis loops.
+    ///
+    /// In a 2D coordinate system, `size_z` should be 1, because no direction leads to another
+    /// layer.
+    #[must_use]
+    pub fn new(size_x: u32, size_y: u32, size_z: u32, coord_system: C) -> Self {
+        Self {
+            size_x,
+            size_y,
+            size_z,
+            looping_x: false,
+            looping_y: false,
+            looping_z: false,
+            coord_system,
+        }
+    }
+
+    /// Returns the coordinate system of this grid.
+    #[inline]
+    #[must_use]
+    pub fn coord_system(&self) -> &C {
+        &self.coord_system
+    }
+
+    /// Returns the largest number of neighbours of a cell.
+    #[inline]
+    #[must_use]
+    pub fn directions_count(&self) -> usize {
+        self.coord_system.directions_count()
+    }
+
+    /// Returns the number of cells on the X axis.
+    #[inline]
+    #[must_use]
+    pub fn size_x(&self) -> u32 {
+        self.size_x
+    }
+
+    /// Returns the number of cells on the Y axis.
+    #[inline]
+    #[must_use]
+    pub fn size_y(&self) -> u32 {
+        self.size_y
+    }
+
+    /// Returns the number of cells on the Z axis.
+    #[inline]
+    #[must_use]
+    pub fn size_z(&self) -> u32 {
+        self.size_z
+    }
+
+    /// Returns the number of cells.
+    #[inline]
+    #[must_use]
+    pub fn cell_count(&self) -> usize {
+        (self.size_x as usize)
+            .saturating_mul(self.size_y as usize)
+            .saturating_mul(self.size_z as usize)
+    }
+
+    /// Returns the index of every cell.
+    #[inline]
+    #[must_use]
+    pub fn indexes(&self) -> Range<GridIndex> {
+        0..self.cell_count()
+    }
+
+    /// Returns whether this position is in the grid.
+    #[inline]
+    #[must_use]
+    pub fn contains(&self, pos: GridPosition) -> bool {
+        pos.x < self.size_x && pos.y < self.size_y && pos.z < self.size_z
+    }
+
+    /// Returns the index of the cell at this position, or `None` outside the grid.
+    #[inline]
+    #[must_use]
+    pub fn index_from_pos(&self, pos: GridPosition) -> Option<GridIndex> {
+        self.contains(pos)
+            .then(|| self.index_from_pos_unchecked(pos))
+    }
+
+    /// Returns the index of the cell at these coordinates, or `None` outside the grid.
+    #[inline]
+    #[must_use]
+    pub fn index_from_coords(&self, x: u32, y: u32, z: u32) -> Option<GridIndex> {
+        self.index_from_pos(GridPosition::new(x, y, z))
+    }
+
+    /// Returns the index of the cell at this position, without checking that it is in the grid.
+    ///
+    /// For a position outside the grid, the result is the index of another cell, or an index that
+    /// no cell has.
+    #[inline]
+    #[must_use]
+    pub fn index_from_pos_unchecked(&self, pos: GridPosition) -> GridIndex {
+        // Only a position outside the grid can overflow.
+        (pos.z as usize)
+            .wrapping_mul(self.size_y as usize)
+            .wrapping_add(pos.y as usize)
+            .wrapping_mul(self.size_x as usize)
+            .wrapping_add(pos.x as usize)
+    }
+
+    /// Returns the position of the cell at this index, or `None` outside the grid.
+    #[inline]
+    #[must_use]
+    pub fn pos_from_index(&self, index: GridIndex) -> Option<GridPosition> {
+        if index >= self.cell_count() {
+            return None;
+        }
+        // A grid that has a cell has no size of 0.
+        let (size_x, size_y) = (self.size_x as usize, self.size_y as usize);
+        let row = index / size_x;
+        // Each remainder is less than a size, which is a `u32`.
+        Some(GridPosition {
+            x: (index % size_x) as u32,
+            y: (row % size_y) as u32,
+            z: (row / size_y) as u32,
+        })
+    }
+
+    /// Returns the position reached by moving one cell in `direction`, or `None` if `from` or the
+    /// result is outside the grid.
+    #[inline]
+    #[must_use]
+    pub fn step(&self, from: GridPosition, direction: C::Direction) -> Option<GridPosition> {
+        self.step_by(from, direction, 1)
+    }
+
+    /// Returns the position reached by moving `units` cells in `direction`, or `None` if `from` or
+    /// the result is outside the grid. A negative number of units moves the other way.
+    #[inline]
+    #[must_use]
+    pub fn step_by(
+        &self,
+        from: GridPosition,
+        direction: C::Direction,
+        units: i32,
+    ) -> Option<GridPosition> {
+        self.offset(from, self.coord_system.delta(from, direction, units))
+    }
+
+    /// Returns the position reached by moving by `delta`, or `None` if `from` or the result is
+    /// outside the grid.
+    #[inline]
+    #[must_use]
+    pub fn offset(&self, from: GridPosition, delta: GridDelta) -> Option<GridPosition> {
+        Some(GridPosition {
+            x: move_on_axis(from.x, delta.dx, self.size_x, self.looping_x)?,
+            y: move_on_axis(from.y, delta.dy, self.size_y, self.looping_y)?,
+            z: move_on_axis(from.z, delta.dz, self.size_z, self.looping_z)?,
+        })
+    }
+
+    /// Returns the neighbours of a cell, without the directions that leave the grid. A cell outside
+    /// the grid has none.
+    pub fn neighbours(&self, index: GridIndex) -> impl Iterator<Item = GridIndex> + '_ {
+        self.pos_from_index(index).into_iter().flat_map(move |pos| {
+            let directions = self.coord_system.directions().iter();
+            directions.filter_map(move |&direction| {
+                let neighbour = self.step(pos, direction)?;
+                Some(self.index_from_pos_unchecked(neighbour))
+            })
+        })
+    }
+
+    /// Writes the neighbour of a cell in each direction into `neighbours`, at the index of the
+    /// direction, or `None` if there is no cell.
+    ///
+    /// `neighbours` should have [`directions_count`](Self::directions_count) elements. The
+    /// directions that do not fit are left out.
+    pub fn neighbours_by_direction(&self, index: GridIndex, neighbours: &mut [Option<GridIndex>]) {
+        let pos = self.pos_from_index(index);
+        for &direction in self.coord_system.directions() {
+            if let Some(neighbour) = neighbours.get_mut(direction.into()) {
+                *neighbour = pos
+                    .and_then(|pos| self.step(pos, direction))
+                    .map(|next| self.index_from_pos_unchecked(next));
+            }
+        }
+    }
+
+    /// Returns the cells after `from` in a straight line, up to the edge of the grid.
+    ///
+    /// On an axis that loops, the line stops before it comes back to `from`. A line that starts
+    /// outside the grid has no cells.
+    pub fn walk(
+        &self,
+        from: GridPosition,
+        direction: C::Direction,
+    ) -> impl Iterator<Item = GridPosition> + '_ {
+        iter::successors(self.step(from, direction), move |&pos| {
+            self.step(pos, direction)
+        })
+        .take_while(move |&pos| pos != from)
+    }
+
+    /// Returns the number of steps between two cells, without obstacles. The shortest way can cross
+    /// the edge of an axis that loops.
+    ///
+    /// Both cells must be in the grid. Otherwise, the result means nothing.
+    #[must_use]
+    pub fn distance(&self, from: GridPosition, to: GridPosition) -> u32 {
+        let ways_x = ways_on_axis(from.x, to.x, self.size_x, self.looping_x);
+        let ways_y = ways_on_axis(from.y, to.y, self.size_y, self.looping_y);
+        let ways_z = ways_on_axis(from.z, to.z, self.size_z, self.looping_z);
+        let mut shortest = u32::MAX;
+        for dx in ways_x {
+            for dy in ways_y.clone() {
+                for dz in ways_z.clone() {
+                    let delta = GridDelta::new(dx, dy, dz);
+                    shortest = shortest.min(self.coord_system.distance(from, delta));
+                }
+            }
+        }
+        shortest
+    }
+
+    /// Creates data where each cell has the default value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the values take more than `isize::MAX` bytes, as a `Vec` does.
+    #[must_use]
+    pub fn default_grid_data<D: Default + Clone>(&self) -> GridData<C, D, Self> {
+        self.new_grid_data(D::default())
+    }
+
+    /// Creates data where each cell has this value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the values take more than `isize::MAX` bytes, as a `Vec` does.
+    #[must_use]
+    pub fn new_grid_data<D: Clone>(&self, value: D) -> GridData<C, D, Self> {
+        GridData::from_fn(self.clone(), |_| value.clone())
+    }
+}
+
+/// Returns the coordinate reached on one axis, or `None` if `from` or the result is outside the
+/// grid.
+#[inline]
+fn move_on_axis(from: u32, delta: i32, size: u32, is_looping: bool) -> Option<u32> {
+    if from >= size {
+        return None;
+    }
+    let size = i64::from(size);
+    let mut to = i64::from(from) + i64::from(delta);
+    if !(0..size).contains(&to) {
+        if !is_looping {
+            return None;
+        }
+        to = to.rem_euclid(size);
+    }
+    u32::try_from(to).ok()
+}
+
+/// Returns the differences that lead from one coordinate to another: one, or one each way if the
+/// axis loops.
+fn ways_on_axis(
+    from: u32,
+    to: u32,
+    size: u32,
+    is_looping: bool,
+) -> impl Iterator<Item = i32> + Clone {
+    let size = i64::from(size);
+    let delta = i64::from(to) - i64::from(from);
+    let forward = if is_looping {
+        delta.checked_rem_euclid(size)
+    } else {
+        None
+    };
+    let (first, second) = match forward {
+        Some(forward) => (forward, Some(forward - size)),
+        None => (delta, None),
+    };
+    // Only a grid with too many cells on an axis can have a larger difference.
+    let to_i32 = |way: i64| way.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    iter::once(first).chain(second).map(to_i32)
+}
+
+impl<C: CoordinateSystem> Grid<C> for RegularGrid<C> {
+    type Position = GridPosition;
+
+    #[inline]
+    fn coord_system(&self) -> &C {
+        self.coord_system()
+    }
+
+    #[inline]
+    fn directions_count(&self) -> usize {
+        self.directions_count()
+    }
+
+    #[inline]
+    fn cell_count(&self) -> usize {
+        self.cell_count()
+    }
+
+    fn neighbours_by_direction(&self, index: GridIndex, neighbours: &mut [Option<GridIndex>]) {
+        self.neighbours_by_direction(index, neighbours);
+    }
+
+    #[inline]
+    fn index_from_pos(&self, pos: GridPosition) -> Option<GridIndex> {
+        self.index_from_pos(pos)
+    }
+
+    #[inline]
+    fn pos_from_index(&self, index: GridIndex) -> Option<GridPosition> {
+        self.pos_from_index(index)
+    }
+}
+
+impl<C: CoordinateSystem> fmt::Display for RegularGrid<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "( size: {} {} {}, looping: {} {} {} )",
+            self.size_x, self.size_y, self.size_z, self.looping_x, self.looping_y, self.looping_z
+        )
+    }
+}
+
+impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for GridPosition {
+    #[inline]
+    fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
+        grid.index_from_pos(*self)
+    }
+}
+
+impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for (u32, u32) {
+    #[inline]
+    fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
+        grid.index_from_pos((*self).into())
+    }
+}
+
+impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for (u32, u32, u32) {
+    #[inline]
+    fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
+        grid.index_from_pos((*self).into())
+    }
+}

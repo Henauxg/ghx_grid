@@ -1,5 +1,146 @@
 # Changelog
 
+## Version 0.11.0 (unreleased)
+
+This version prepares the crate for hex grids. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
+
+### Added
+
+- `IntoIterator` for `&GridData` and `&mut GridData`
+- `RegularGrid`: `contains`, `neighbours`, `walk` and `distance`
+- `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`
+- `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at` and the `Rotation` type
+- The `Rotation` trait and `CartesianRotation`
+- `serde` support for `CartesianDirection`
+- `Debug`, `PartialEq` and `Eq` for `RegularGrid` and `GridData`
+- `PartialEq`, `Eq` and `Hash` for `Cartesian2D` and `Cartesian3D`, and `Hash` for `GridDelta`
+
+### Fixed
+
+- A move that goes around a looping axis more than once now ends on the right cell. Before, it panicked or returned another cell.
+- `flood_fill` does nothing if it starts outside the grid. Before, it panicked or started from another cell.
+- Grids with more than `u32::MAX` cells no longer overflow.
+- `GridDelta * i32` stops at the limits of `i32` instead of overflowing.
+- `set_all_x`, `set_all_y` and the similar methods no longer change other cells when a coordinate is outside the grid.
+
+### Renamed
+
+| 0.10 | 0.11 |
+| --- | --- |
+| `cartesian::grid::CartesianGrid` | `regular_grid::RegularGrid` |
+| `cartesian::coordinates::CartesianPosition` | `position::GridPosition` |
+| `cartesian::coordinates::GridDelta` | `position::GridDelta` |
+| `direction::Direction` | `cartesian::direction::CartesianDirection` |
+| `direction::DirectionTrait` | `direction::GridDirection` |
+| `grid::GridData` | `grid_data::GridData` |
+| `grid::NodeRef` | `grid::CellRef` |
+| `total_size` | `cell_count` |
+| `get_next_pos_in_direction` | `step` |
+| `get_next_pos` | `offset` |
+| `get_neighbours_in_all_directions` | `neighbours_by_direction` |
+| `GridData::reset` | `GridData::fill` |
+
+The type paths that Bevy's `Reflect` uses change in the same way.
+
+### Removed
+
+| 0.10 | Use instead |
+| --- | --- |
+| `get_next_index_in_direction` | `step`, then `index_from_pos` |
+| `get_index_in_direction` | `step_by`, which returns a position |
+| `get_index_2d`, `get_index_from_pos_2d` | `index_from_coords`, `index_from_pos`. They do not ignore `z`, which must be 0 in 2D |
+| `get_2d`, `get_3d`, `get_from_pos` | `get`, which accepts an index, a position or coordinates |
+| `get_2d_mut`, `get_3d_mut`, `get_mut_from_pos` | `get_mut` |
+| `set_raw` | `set`, or `data[index] = value` |
+| `size`, `size_xy` | `size_x`, `size_y` and `size_z` |
+| `GridData::new` | `GridData::try_new`, which returns an error if there is not one value for each cell, or `GridData::from_fn` |
+| `CartesianPosition::manhattan_distance` | `RegularGrid::distance`, which also takes the looping axes into account |
+| `CartesianCoordinates::deltas`, `CARTESIAN_2D_DELTAS`, `CARTESIAN_3D_DELTAS` | `CoordinateSystem::delta` |
+
+### Changed
+
+Positions and deltas are passed by value, and the constructors no longer take `bool` parameters:
+
+```rust
+// 0.10
+let grid = CartesianGrid::new_cartesian_2d(8, 4, true, false);
+let next = grid.get_next_pos_in_direction(&pos, Direction::XForward);
+
+// 0.11
+let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
+let next = grid.step(pos, CartesianDirection::XForward);
+
+// 0.11, with a variable
+let mut grid = RegularGrid::new_cartesian_2d(8, 4);
+if is_looping_x {
+    grid = grid.looping_x();
+}
+```
+
+`looping_z` only exists on a `Cartesian3D` grid. `step`, `step_by` and `offset` return `None` if the start is outside the grid.
+
+`get`, `get_mut`, `index_from_pos`, `index_from_coords` and `pos_from_index` return `None` outside the grid. `index_from_pos_unchecked` skips the check. For an index that comes from the grid, `data[index]` gives the value directly:
+
+```rust
+// 0.10
+let height = heights.get_from_pos(&pos);
+let first = heights.get(0);
+
+// 0.11
+let height: Option<&i32> = heights.get(pos);
+let first: &i32 = &heights[0];
+```
+
+`set` returns `false` outside the grid. `direction` returns `None` if the two cells are the same, or if one is outside the grid:
+
+```rust
+// 0.10
+let direction = grid.direction(from, to);
+
+// 0.11
+if let Some(direction) = grid.direction(from, to) {
+    // ...
+}
+```
+
+`step` and `step_by` replace the methods that moved in a direction and returned an index. They return a position, so call `index_from_pos` if you need the index. `distance` is now a method of the grid:
+
+```rust
+// 0.10
+let next = grid.get_next_index_in_direction(&pos, direction);
+let far = grid.get_index_in_direction(&pos, direction, 3);
+let distance = pos.manhattan_distance(&other);
+
+// 0.11
+let next = grid.step(pos, direction).and_then(|pos| grid.index_from_pos(pos));
+let far = grid.step_by(pos, direction, 3).and_then(|pos| grid.index_from_pos(pos));
+let distance = grid.distance(pos, other);
+```
+
+`neighbours_by_direction` writes into a slice, `try_new` returns a `Result`, and `set` returns a `bool`:
+
+```rust
+// 0.10
+let mut neighbours = vec![None; grid.directions_count()];
+grid.get_neighbours_in_all_directions(index, &mut neighbours);
+let mut heights = GridData::new(grid, values);
+heights.set(pos, 3);
+
+// 0.11
+let mut neighbours = vec![None; grid.directions_count()];
+grid.neighbours_by_direction(index, &mut neighbours);
+let mut heights = GridData::try_new(grid, values)?;
+if !heights.set(pos, 3) {
+    // `pos` is outside the grid.
+}
+```
+
+- Reading a `GridData` with `serde` fails if there is not one value for each cell.
+- If the slice given to `neighbours_by_direction` is too short, the method leaves out the directions that do not fit, instead of panicking.
+- A `CoordinateSystem`, a `Grid` or a `CellRef` implemented outside this crate needs the new items and signatures.
+- `CartesianGrid` was serialized with a `size_xy` field, which `RegularGrid` does not have. Formats with field names, such as JSON, can still read older data. Formats without field names, such as `bincode`, cannot. Formats that write the names of structs cannot either, such as RON with `struct_names`.
+- `RegularGrid::new` accepts any `CoordinateSystem`.
+
 ## Version 0.10.0 (2026-10-13)
 
 - Compatible with Bevy 0.20

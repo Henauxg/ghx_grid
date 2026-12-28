@@ -1,159 +1,57 @@
-use std::{
-    fmt::Debug,
-    marker::PhantomData,
-    slice::{Iter, IterMut},
-};
+//! What every grid can do, whatever the position of its cells.
+
+use std::fmt::Debug;
 
 use crate::coordinate_system::CoordinateSystem;
 
-#[cfg(feature = "bevy")]
-use bevy::ecs::component::Component;
-#[cfg(feature = "reflect")]
-use bevy::{ecs::reflect::ReflectComponent, reflect::Reflect};
-
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
-// TODO Might reduce this to u32 by default, with a feature for u64
-/// Index of a grid element
+/// The position of a cell in the linear buffer of a grid.
 pub type GridIndex = usize;
 
-/// Generic trait to represent a grid
+/// A set of cells, each with an index and a position.
 pub trait Grid<C: CoordinateSystem>: Clone {
-    /// Position type used in this grid layout. Can be [GridIndex] if the grid elements have no position.
-    type Position: Debug;
+    /// The position of a cell. If the cells of a grid have no position, use [`GridIndex`].
+    type Position: Copy + Debug;
 
-    /// Returns the [CoordinateSystem] used by this grid
+    /// Returns the coordinate system of this grid.
+    #[must_use]
     fn coord_system(&self) -> &C;
 
-    /// Returns the maximum number of neighbours of an element in this grid
+    /// Returns the largest number of neighbours of a cell.
+    #[must_use]
     fn directions_count(&self) -> usize;
 
-    /// Returns the total size of the grid
-    fn total_size(&self) -> usize;
+    /// Returns the number of cells.
+    #[must_use]
+    fn cell_count(&self) -> usize;
 
-    /// Will retrieve the next element's indexes in each direction.
+    /// Writes the neighbour of a cell in each direction into `neighbours`, at the index of the
+    /// direction, or `None` if there is no cell.
     ///
-    /// - `neighbours_buffer` should be allocated by the caller and its size should be >= to `directions.len()`
-    fn get_neighbours_in_all_directions(
-        &self,
-        grid_index: GridIndex,
-        neighbours_buffer: &mut Vec<Option<GridIndex>>,
-    );
+    /// `neighbours` should have [`directions_count`](Self::directions_count) elements. The
+    /// directions that do not fit are left out.
+    fn neighbours_by_direction(&self, index: GridIndex, neighbours: &mut [Option<GridIndex>]);
 
-    /// Converts a position into an index
-    fn index_from_pos(&self, pos: &Self::Position) -> GridIndex;
-    /// Converts an index into an position
-    fn pos_from_index(&self, index: GridIndex) -> Self::Position;
+    /// Returns the index of the cell at this position, or `None` outside the grid.
+    #[must_use]
+    fn index_from_pos(&self, pos: Self::Position) -> Option<GridIndex>;
+
+    /// Returns the position of the cell at this index, or `None` outside the grid.
+    #[must_use]
+    fn pos_from_index(&self, index: GridIndex) -> Option<Self::Position>;
 }
 
-/// Holds a [`Grid`] and generic data in a linear buffer that can be accessed through the grid definition to represent the grid content.
-#[derive(Clone)]
-#[cfg_attr(feature = "bevy", derive(Component, Default))]
-#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct GridData<C, D, G>
-where
-    C: CoordinateSystem,
-    G: Grid<C>,
-{
-    grid: G,
-    data: Vec<D>,
-    #[cfg_attr(feature = "reflect", reflect(ignore))]
-    #[cfg_attr(feature = "serde", serde(skip))]
-    _phantom: PhantomData<C>,
+/// What can name a cell of a grid: its index, its position or its coordinates.
+pub trait CellRef<C: CoordinateSystem, G: Grid<C>> {
+    /// Returns the index of the cell, or `None` if a position or coordinates are outside the grid.
+    ///
+    /// An index is returned without a check.
+    #[must_use]
+    fn to_index(&self, grid: &G) -> Option<GridIndex>;
 }
 
-impl<C, D, G> GridData<C, D, G>
-where
-    C: CoordinateSystem,
-    G: Grid<C>,
-{
-    /// Prefer using `default_grid_data` or `new_grid_data` directly on an existing grid definition to create a `GridData` with a correct data Vec.
+impl<C: CoordinateSystem, G: Grid<C>> CellRef<C, G> for GridIndex {
     #[inline]
-    pub fn new(grid: G, data: Vec<D>) -> Self {
-        Self {
-            grid,
-            data,
-            _phantom: PhantomData,
-        }
-    }
-
-    /// Returns a reference to the `GridDefinition` this is based on
-    #[inline]
-    pub fn grid(&self) -> &G {
-        &self.grid
-    }
-
-    /// Sets the value of the element at `index` in the grid.
-    ///
-    /// NO CHECK is done to verify that the given index is a valid index for this grid.
-    #[inline]
-    pub fn set_raw(&mut self, index: GridIndex, value: D) {
-        self.data[index] = value;
-    }
-
-    /// Sets the value of the element at `index_ref` in the grid.
-    ///
-    /// NO CHECK is done to verify that the given index is a valid index for this grid.
-    #[inline]
-    pub fn set<N: NodeRef<C, G>>(&mut self, index_ref: N, value: D) {
-        self.data[index_ref.to_index(&self.grid)] = value;
-    }
-
-    /// Returns a reference to the element at this index.
-    ///
-    /// NO CHECK is done to verify that the given index is a valid index for this grid.
-    #[inline]
-    pub fn get(&self, index: GridIndex) -> &D {
-        &self.data[index]
-    }
-
-    /// Returns a mutable reference to the element at this index.
-    ///
-    /// NO CHECK is done to verify that the given index is a valid index for this grid.
-    #[inline]
-    pub fn get_mut(&mut self, index: GridIndex) -> &mut D {
-        &mut self.data[index]
-    }
-
-    /// Returns an iterator over all the elements.
-    #[inline]
-    pub fn iter(&self) -> Iter<'_, D> {
-        self.data.iter()
-    }
-
-    /// Returns an iterator over all the elements that allows modifying each value.
-    #[inline]
-    pub fn iter_mut(&mut self) -> IterMut<'_, D> {
-        self.data.iter_mut()
-    }
-
-    /// Returns a range of all the [GridIndex] in this grid.
-    #[inline]
-    pub fn indexes(&self) -> std::ops::Range<usize> {
-        0..self.grid.total_size()
-    }
-}
-
-impl<C: CoordinateSystem, D: Clone, G: Grid<C>> GridData<C, D, G> {
-    /// Resets the whole grid buffer by setting the value of each element to `value`
-    pub fn reset(&mut self, value: D) {
-        for d in self.data.iter_mut() {
-            *d = value.clone();
-        }
-    }
-}
-
-/// Represents a reference to an element of a [`Grid`] or [`GridData`]
-pub trait NodeRef<C: CoordinateSystem, G: Grid<C>> {
-    /// Returns the [`GridIndex`] that is referenced by this `NodeRef`.
-    fn to_index(&self, grid: &G) -> GridIndex;
-}
-
-impl<C: CoordinateSystem, G: Grid<C>> NodeRef<C, G> for GridIndex {
-    #[inline]
-    fn to_index(&self, _grid: &G) -> GridIndex {
-        *self
+    fn to_index(&self, _grid: &G) -> Option<GridIndex> {
+        Some(*self)
     }
 }

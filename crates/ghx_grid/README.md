@@ -3,11 +3,28 @@
 # Ghx Grid
 
 [![ghx_grid on crates.io](https://img.shields.io/crates/v/ghx_grid)](https://crates.io/crates/ghx_grid)
-[![ghx_grid on doc.rs](https://docs.rs/ghx_grid/badge.svg)](https://docs.rs/ghx_grid)
+[![ghx_grid on docs.rs](https://docs.rs/ghx_grid/badge.svg)](https://docs.rs/ghx_grid)
 
 </div>
 
 Structures and utilities to manipulate 2d & 3d grid data.
+
+```rust
+use ghx_grid::cartesian::direction::CartesianDirection;
+use ghx_grid::position::GridPosition;
+use ghx_grid::regular_grid::RegularGrid;
+
+// Leaving the grid on the left leads to its right side.
+let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
+let corner = GridPosition::new_xy(0, 0);
+let left = grid.step(corner, CartesianDirection::XBackward);
+assert_eq!(left, Some(GridPosition::new_xy(7, 0)));
+
+let mut heights = grid.new_grid_data(0);
+assert!(heights.set(corner, 3));
+assert_eq!(heights.get(corner), Some(&3));
+assert_eq!(heights.get((8, 0)), None);
+```
 
 ## Cargo features
 
@@ -19,7 +36,7 @@ Structures and utilities to manipulate 2d & 3d grid data.
 
  | **ghx_grid** | **bevy**  |
  | :----------- | :-------- |
- | 0.10         | 0.20      |
+ | 0.10-0.11    | 0.20      |
  | 0.9          | 0.19      |
  | 0.8          | 0.18      |
  | 0.7          | 0.16-0.17 |

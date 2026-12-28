@@ -1,15 +1,31 @@
-#![warn(missing_docs)]
+//! Structures and algorithms for 2D and 3D grids.
+//!
+//! A [`RegularGrid`](regular_grid::RegularGrid) describes a grid: its size, its coordinate system
+//! and the axes that loop. A [`GridData`](grid_data::GridData) adds a value for each cell.
+//!
+//! ```
+//! use ghx_grid::cartesian::direction::CartesianDirection;
+//! use ghx_grid::position::GridPosition;
+//! use ghx_grid::regular_grid::RegularGrid;
+//!
+//! // Leaving the grid on the left leads to its right side.
+//! let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
+//! let corner = GridPosition::new_xy(0, 0);
+//! let left = grid.step(corner, CartesianDirection::XBackward);
+//! assert_eq!(left, Some(GridPosition::new_xy(7, 0)));
+//! assert_eq!(grid.step(corner, CartesianDirection::YBackward), None);
+//!
+//! let mut heights = grid.new_grid_data(0);
+//! assert!(heights.set(corner, 3));
+//! assert_eq!(heights.get(corner), Some(&3));
+//! assert_eq!(heights.get((8, 0)), None);
+//! ```
 
-//! This library provides utilities to manipulate 2d & 3d grid data
-
-/// Defines directions
-pub mod direction;
-
-/// Defines coordinate systems
-pub mod coordinate_system;
-
-/// Defines grid structures
-pub mod grid;
-
-/// Defines cartesian coordinates and grids
 pub mod cartesian;
+pub mod coordinate_system;
+pub mod direction;
+pub mod grid;
+pub mod grid_data;
+pub mod position;
+pub mod regular_grid;
+pub mod rotation;
