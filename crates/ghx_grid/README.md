@@ -7,7 +7,7 @@
 
 </div>
 
-Structures and utilities to manipulate 2d & 3d grid data.
+Structures and utilities to manipulate 2D and 3D grid data, on square and hex grids.
 
 ```rust
 use ghx_grid::cartesian::direction::CartesianDirection;
@@ -24,6 +24,22 @@ let mut heights = grid.new_grid_data(0);
 assert!(heights.set(corner, 3));
 assert_eq!(heights.get(corner), Some(&3));
 assert_eq!(heights.get((8, 0)), None);
+```
+
+Moves, distances and data work in the same way on hex grids, which have their own directions and rotations. The cells have a pointy top, and the odd rows are shifted by half a cell to the right. `Side0` to `Side5` are the sides of a cell, counter-clockwise from the right:
+
+```rust
+use ghx_grid::hex::direction::HexDirection;
+use ghx_grid::position::GridPosition;
+use ghx_grid::regular_grid::RegularGrid;
+
+// 4 columns, 2 layers and 6 rows
+let grid = RegularGrid::new_hex_3d(4, 2, 6);
+let start = GridPosition::new(1, 0, 2);
+assert_eq!(grid.step(start, HexDirection::Side0), Some(GridPosition::new(2, 0, 2)));
+assert_eq!(grid.step(start, HexDirection::Up), Some(GridPosition::new(1, 1, 2)));
+// 3 steps on the layer, and 1 up
+assert_eq!(grid.distance(start, GridPosition::new(3, 1, 4)), 4);
 ```
 
 ## Cargo features

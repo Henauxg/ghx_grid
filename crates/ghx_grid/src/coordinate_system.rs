@@ -2,12 +2,13 @@
 
 use crate::direction::GridDirection;
 use crate::position::{GridDelta, GridPosition};
+use crate::regular_grid::{OddRowCountError, RegularGrid};
 use crate::rotation::Rotation;
 
 /// The rules of a kind of grid: which cells touch each other, and how to move, measure and turn.
 ///
-/// It does not depend on the size of a grid.
-/// [`RegularGrid`](crate::regular_grid::RegularGrid) adds the edges and the axes that loop.
+/// Only [`check_looping`](Self::check_looping) depends on the size of a grid.
+/// [`RegularGrid`] adds the edges and the axes that loop.
 pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// The directions of this system.
     type Direction: GridDirection;
@@ -28,6 +29,18 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     #[must_use]
     fn up(&self) -> Self::Direction;
 
+    /// Checks that the axes of `grid` that loop can do so. By default, every axis can.
+    ///
+    /// Reading a grid with `serde` calls this method. The methods that make the rows of a hex grid
+    /// loop also call it. The other `looping_*` methods do not.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the rows of a hex grid loop and their number is odd.
+    fn check_looping(&self, _grid: &RegularGrid<Self>) -> Result<(), OddRowCountError> {
+        Ok(())
+    }
+
     /// Returns the change in position when moving `units` cells in `direction` from `from`.
     ///
     /// In some systems, it depends on `from`. `i32::MIN` has no opposite, so a move by `i32::MIN`
@@ -40,7 +53,8 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     fn distance(&self, from: GridPosition, delta: GridDelta) -> u32;
 
     /// Turns `offset` around `axis`, counter-clockwise when seen from the side that `axis` points
-    /// to.
+    /// to. It does not change if `axis` has an empty
+    /// [`rotation_basis`](GridDirection::rotation_basis).
     ///
     /// The offset starts from a cell on an even row. Use [`offset_at`](Self::offset_at) to apply
     /// the result to another cell.

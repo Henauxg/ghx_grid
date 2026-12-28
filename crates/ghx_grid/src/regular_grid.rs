@@ -1,5 +1,6 @@
 //! Grids that are a box of cells.
 
+use std::error::Error;
 use std::ops::Range;
 use std::{fmt, iter};
 
@@ -17,6 +18,7 @@ use crate::cartesian::direction::CartesianDirection;
 use crate::coordinate_system::CoordinateSystem;
 use crate::grid::{CellRef, Grid, GridIndex};
 use crate::grid_data::GridData;
+use crate::hex::coordinates::{Hex2D, Hex3D};
 use crate::position::{GridDelta, GridPosition};
 
 /// The size of a box of cells, its coordinate system, and which of its axes loop.
@@ -28,10 +30,20 @@ use crate::position::{GridDelta, GridPosition};
 /// The number of cells must fit in a `usize`, and the number of cells on each axis in an `i32`, as
 /// the differences between positions do. Nothing checks this, so limit the sizes that a program
 /// reads from a file.
+///
+/// On a hex grid, the rows can only loop if their number is even. Reading a grid with `serde`
+/// checks this, but changing it through Bevy's reflection does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "bevy", derive(Component, Default))]
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(
+        try_from = "UncheckedRegularGrid<C>",
+        bound(deserialize = "C: Deserialize<'de>")
+    )
+)]
 pub struct RegularGrid<C: CoordinateSystem> {
     size_x: u32,
     size_y: u32,
@@ -40,6 +52,40 @@ pub struct RegularGrid<C: CoordinateSystem> {
     looping_y: bool,
     looping_z: bool,
     coord_system: C,
+}
+
+/// The serialized fields of a [`RegularGrid`], before the axes that loop are checked.
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+// Some formats, such as RON, can write the name of a struct and check it when they read it.
+#[serde(rename = "RegularGrid")]
+struct UncheckedRegularGrid<C> {
+    size_x: u32,
+    size_y: u32,
+    size_z: u32,
+    looping_x: bool,
+    looping_y: bool,
+    looping_z: bool,
+    coord_system: C,
+}
+
+#[cfg(feature = "serde")]
+impl<C: CoordinateSystem> TryFrom<UncheckedRegularGrid<C>> for RegularGrid<C> {
+    type Error = OddRowCountError;
+
+    fn try_from(unchecked: UncheckedRegularGrid<C>) -> Result<Self, OddRowCountError> {
+        let grid = Self {
+            size_x: unchecked.size_x,
+            size_y: unchecked.size_y,
+            size_z: unchecked.size_z,
+            looping_x: unchecked.looping_x,
+            looping_y: unchecked.looping_y,
+            looping_z: unchecked.looping_z,
+            coord_system: unchecked.coord_system,
+        };
+        grid.coord_system.check_looping(&grid)?;
+        Ok(grid)
+    }
 }
 
 impl RegularGrid<Cartesian2D> {
@@ -65,14 +111,73 @@ impl RegularGrid<Cartesian3D> {
     }
 }
 
-impl<C: CartesianCoordinates> RegularGrid<C> {
-    /// Makes the X axis loop.
+impl RegularGrid<Hex2D> {
+    /// Creates a 2D hex grid. No axis loops.
     #[must_use]
-    pub fn looping_x(mut self) -> Self {
-        self.looping_x = true;
+    pub fn new_hex_2d(columns: u32, rows: u32) -> Self {
+        Self::new(columns, rows, 1, Hex2D)
+    }
+
+    /// Makes the Y axis loop, so that the first and the last row are next to each other.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the number of rows is odd. The first and the last row would then have
+    /// the same shift, and would not fit together.
+    pub fn looping_y(mut self) -> Result<Self, OddRowCountError> {
+        self.looping_y = true;
+        self.coord_system.check_looping(&self)?;
+        Ok(self)
+    }
+}
+
+impl RegularGrid<Hex3D> {
+    /// Creates a 3D hex grid. No axis loops.
+    #[must_use]
+    pub fn new_hex_3d(columns: u32, layers: u32, rows: u32) -> Self {
+        Self::new(columns, layers, rows, Hex3D)
+    }
+
+    /// Makes the Y axis loop, so that the first and the last layer are next to each other.
+    #[must_use]
+    pub fn looping_y(mut self) -> Self {
+        self.looping_y = true;
         self
     }
 
+    /// Makes the Z axis loop, so that the first and the last row are next to each other.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the number of rows is odd. The first and the last row would then have
+    /// the same shift, and would not fit together.
+    pub fn looping_z(mut self) -> Result<Self, OddRowCountError> {
+        self.looping_z = true;
+        self.coord_system.check_looping(&self)?;
+        Ok(self)
+    }
+}
+
+/// The rows of a hex grid cannot loop, because their number is odd.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OddRowCountError {
+    /// The number of rows.
+    pub row_count: u32,
+}
+
+impl fmt::Display for OddRowCountError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the rows of a hex grid can only loop if their number is even, but there are {}",
+            self.row_count
+        )
+    }
+}
+
+impl Error for OddRowCountError {}
+
+impl<C: CartesianCoordinates> RegularGrid<C> {
     /// Makes the Y axis loop.
     #[must_use]
     pub fn looping_y(mut self) -> Self {
@@ -124,6 +229,13 @@ impl<C: CoordinateSystem> RegularGrid<C> {
         }
     }
 
+    /// Makes the X axis loop.
+    #[must_use]
+    pub fn looping_x(mut self) -> Self {
+        self.looping_x = true;
+        self
+    }
+
     /// Returns the coordinate system of this grid.
     #[inline]
     #[must_use]
@@ -157,6 +269,27 @@ impl<C: CoordinateSystem> RegularGrid<C> {
     #[must_use]
     pub fn size_z(&self) -> u32 {
         self.size_z
+    }
+
+    /// Returns whether the X axis loops.
+    #[inline]
+    #[must_use]
+    pub fn is_looping_x(&self) -> bool {
+        self.looping_x
+    }
+
+    /// Returns whether the Y axis loops.
+    #[inline]
+    #[must_use]
+    pub fn is_looping_y(&self) -> bool {
+        self.looping_y
+    }
+
+    /// Returns whether the Z axis loops.
+    #[inline]
+    #[must_use]
+    pub fn is_looping_z(&self) -> bool {
+        self.looping_z
     }
 
     /// Returns the number of cells.
@@ -253,6 +386,10 @@ impl<C: CoordinateSystem> RegularGrid<C> {
 
     /// Returns the position reached by moving by `delta`, or `None` if `from` or the result is
     /// outside the grid.
+    ///
+    /// On a hex grid, a `delta` that changes the row by an odd number leads in different directions
+    /// from odd and even rows. To apply an offset that starts from an even row, first convert it
+    /// with [`CoordinateSystem::offset_at`].
     #[inline]
     #[must_use]
     pub fn offset(&self, from: GridPosition, delta: GridDelta) -> Option<GridPosition> {

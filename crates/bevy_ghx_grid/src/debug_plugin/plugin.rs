@@ -17,7 +17,7 @@ use super::view::{draw_debug_grids_2d, draw_debug_grids_3d, GridViewGizmoGroup};
 /// [`DebugGridView2d`](super::view::DebugGridView2d), and the
 /// [`GridMarker`](super::markers::GridMarker)s on it.
 ///
-/// Add one plugin for each coordinate system that you use.
+/// Add one plugin for each square coordinate system that you use.
 #[derive(Clone, Copy, Debug)]
 pub struct GridDebugPlugin<C: CoordinateSystem> {
     typestate: PhantomData<C>,

@@ -1,4 +1,5 @@
-//! Conversions from the position of a cell to the center of this cell, relative to the grid.
+//! Conversions from the position of a cell of a square grid to the center of this cell, relative to
+//! the grid.
 //!
 //! The origin is the corner of the cell at position 0. The `Transform` of the grid is not applied.
 //! `cell_size` is the size of a cell on each axis.

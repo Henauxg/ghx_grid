@@ -1,12 +1,12 @@
 [package]
 name = "ghx_grid"
 version = "0.11.0"
-description = "2D & 3D grid structures & utilities"
+description = "Structures and utilities for 2D and 3D grids, square or hex"
 repository = "https://github.com/Henauxg/ghx_grid"
 documentation = "https://docs.rs/ghx_grid"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-keywords = ["gamedev", "grid"]
+keywords = ["gamedev", "grid", "hex"]
 categories = ["game-development"]
 readme = "README.md"
 

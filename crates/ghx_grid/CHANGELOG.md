@@ -2,14 +2,18 @@
 
 ## Version 0.11.0 (unreleased)
 
-This version prepares the crate for hex grids. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
+This version adds hex grids, in 2D and 3D. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
 
 ### Added
 
+- Hex grids: `RegularGrid::new_hex_2d` and `RegularGrid::new_hex_3d`, with the coordinate systems `Hex2D` and `Hex3D`, `HexDirection` and `HexRotation`
+- `OddRowCountError`, because the rows of a hex grid can only loop if their number is even. The method that makes them loop returns a `Result`: `looping_y` in 2D and `looping_z` in 3D. Reading a grid with `serde` checks the number of rows too
+- `AxialPosition`, and the trait `HexCoordinates` that converts positions into axial coordinates and back
+- `GridRotation`, a rotation on a square or a hex grid
 - `IntoIterator` for `&GridData` and `&mut GridData`
-- `RegularGrid`: `contains`, `neighbours`, `walk` and `distance`
+- `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`
 - `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`
-- `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at` and the `Rotation` type
+- `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at`, `check_looping` and the `Rotation` type
 - The `Rotation` trait and `CartesianRotation`
 - `serde` support for `CartesianDirection`
 - `Debug`, `PartialEq` and `Eq` for `RegularGrid` and `GridData`
@@ -77,7 +81,7 @@ if is_looping_x {
 }
 ```
 
-`looping_z` only exists on a `Cartesian3D` grid. `step`, `step_by` and `offset` return `None` if the start is outside the grid.
+`looping_z` only exists on 3D grids. `step`, `step_by` and `offset` return `None` if the start is outside the grid.
 
 `get`, `get_mut`, `index_from_pos`, `index_from_coords` and `pos_from_index` return `None` outside the grid. `index_from_pos_unchecked` skips the check. For an index that comes from the grid, `data[index]` gives the value directly:
 

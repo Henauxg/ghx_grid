@@ -1,4 +1,4 @@
-//! Structures and algorithms for 2D and 3D grids.
+//! Structures and algorithms for 2D and 3D grids, square or hex.
 //!
 //! A [`RegularGrid`](regular_grid::RegularGrid) describes a grid: its size, its coordinate system
 //! and the axes that loop. A [`GridData`](grid_data::GridData) adds a value for each cell.
@@ -26,6 +26,12 @@ pub mod coordinate_system;
 pub mod direction;
 pub mod grid;
 pub mod grid_data;
+pub mod hex;
 pub mod position;
 pub mod regular_grid;
 pub mod rotation;
+
+/// Runs the examples of the README as tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

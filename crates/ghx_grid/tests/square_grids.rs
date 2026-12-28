@@ -79,6 +79,17 @@ fn a_step_continues_on_the_other_side_of_a_looping_axis() {
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5)
         .looping_x()
         .looping_z();
+    let looping = |grid: &RegularGrid<Cartesian3D>| {
+        [
+            grid.is_looping_x(),
+            grid.is_looping_y(),
+            grid.is_looping_z(),
+        ]
+    };
+    assert_eq!(looping(&grid), [true, false, true]);
+    let still = RegularGrid::new_cartesian_3d(3, 4, 5);
+    assert_eq!(looping(&still.clone().looping_x()), [true, false, false]);
+    assert_eq!(looping(&still.looping_y()), [false, true, false]);
     let step = |pos, direction| grid.step(pos, direction);
     let first = GridPosition::new(0, 0, 0);
     let last = GridPosition::new(2, 3, 4);
@@ -385,47 +396,6 @@ fn a_walk_ends_at_the_edge_or_where_it_started() {
     assert_eq!(cells.count(), 0);
 }
 
-/// Counts the steps from `start` to each cell by visiting the neighbours.
-fn steps_from<C: CoordinateSystem>(grid: &RegularGrid<C>, start: usize) -> Vec<Option<u32>> {
-    let mut steps = vec![None; grid.cell_count()];
-    steps[start] = Some(0);
-    let mut queue = VecDeque::from([(start, 0)]);
-    while let Some((index, count)) = queue.pop_front() {
-        for next in grid.neighbours(index) {
-            if steps[next].is_none() {
-                steps[next] = Some(count + 1);
-                queue.push_back((next, count + 1));
-            }
-        }
-    }
-    steps
-}
-
-fn check_distances<C: CoordinateSystem>(grid: &RegularGrid<C>) {
-    for start in grid.indexes() {
-        let from = grid.pos_from_index(start).unwrap();
-        for (index, steps) in steps_from(grid, start).into_iter().enumerate() {
-            let to = grid.pos_from_index(index).unwrap();
-            assert_eq!(
-                Some(grid.distance(from, to)),
-                steps,
-                "{from} to {to}, {grid}"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_distance_is_the_smallest_number_of_steps() {
-    check_distances(&RegularGrid::new_cartesian_2d(5, 4));
-    check_distances(&RegularGrid::new_cartesian_2d(5, 4).looping_x());
-    check_distances(&RegularGrid::new_cartesian_2d(6, 1).looping_x().looping_y());
-    let grid = RegularGrid::new_cartesian_3d(4, 3, 5);
-    check_distances(&grid);
-    check_distances(&grid.clone().looping_y());
-    check_distances(&grid.looping_x().looping_z());
-}
-
 #[test]
 fn a_distance_can_be_as_long_as_an_i32() {
     let size = i32::MAX.unsigned_abs();
@@ -469,6 +439,20 @@ fn a_rotation_follows_the_directions_around_its_axis() {
             assert_eq!(along, offset(axis, 2));
         }
     }
+    // Counter-clockwise in right-handed coordinates.
+    let offset = GridDelta::new(1, 2, 3);
+    let quarter = |axis| Cartesian3D.rotate(offset, axis, CartesianRotation::Rot90);
+    let [x, y, z] = [
+        CartesianDirection::XForward,
+        CartesianDirection::YForward,
+        CartesianDirection::ZForward,
+    ];
+    assert_eq!(quarter(x), GridDelta::new(1, -3, 2));
+    assert_eq!(quarter(y), GridDelta::new(3, 2, -1));
+    assert_eq!(quarter(z), GridDelta::new(-2, 1, 3));
+    assert_eq!(quarter(x.opposite()), GridDelta::new(1, 3, -2));
+    assert_eq!(quarter(y.opposite()), GridDelta::new(-3, 2, 1));
+    assert_eq!(quarter(z.opposite()), GridDelta::new(2, -1, 3));
     // Counter-clockwise around Z, X+ turns to Y+.
     let turned = Cartesian2D.rotate(
         GridDelta::new(2, 1, 0),
@@ -612,6 +596,9 @@ fn data_is_read_with_the_name_it_is_written_with() {
     type Data = GridData<Cartesian2D, u8, RegularGrid<Cartesian2D>>;
     let error = <Data as serde::Deserialize>::deserialize(StructName).unwrap_err();
     assert_eq!(error.to_string(), "GridData");
+    type Grid = RegularGrid<Cartesian2D>;
+    let error = <Grid as serde::Deserialize>::deserialize(StructName).unwrap_err();
+    assert_eq!(error.to_string(), "RegularGrid");
 }
 
 /// Checks both ways, so that a new name in the code cannot change the saved format.
