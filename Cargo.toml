@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+
+members = [
+	"crates/ghx_grid",      # Lib
+	"crates/bevy_ghx_grid", # Bevy plugin
+]
