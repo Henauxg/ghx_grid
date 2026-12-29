@@ -24,14 +24,17 @@
 pub mod area;
 pub mod cartesian;
 pub mod cell_geometry;
+mod cell_set;
 pub mod cell_shape;
 pub mod coordinate_system;
 pub mod direction;
 pub mod edge_data;
+mod field_of_view;
 pub mod grid;
 pub mod grid_data;
 pub mod hex;
 pub mod layout;
+mod line_walk;
 pub mod metric;
 pub mod obstacles;
 #[cfg(feature = "pathfinding")]
@@ -40,6 +43,7 @@ pub mod position;
 pub mod regular_grid;
 pub mod rotation;
 pub mod sight;
+mod viewpoint;
 
 /// Runs the examples of the README as tests.
 #[cfg(doctest)]

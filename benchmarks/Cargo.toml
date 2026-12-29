@@ -1,0 +1,17 @@
+[package]
+name = "benchmarks"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+publish = false
+
+[dev-dependencies]
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+ghx_grid = { path = "../crates/ghx_grid", features = ["pathfinding"] }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "areas_and_paths"
+harness = false

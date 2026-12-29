@@ -20,6 +20,7 @@ This version adds hex grids in 2D and 3D, shapes that cover several cells, pathf
 - The trait `Obstacles`, which says which cells and edges block something, and `obstacles::body_fits`
 - `IntoIterator` for `&GridData` and `&mut GridData`
 - `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`
+- `CellRef::to_pos`, which returns the position of a cell from its index, its position or its coordinates
 - `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`
 - `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at`, `tiling`, `exact_offset`, `check_looping` and the `Rotation` type
 - The module `cell_geometry`, with `Tiling` and `ExactOffset`, which a `CoordinateSystem` returns
@@ -179,7 +180,7 @@ if !heights.set(pos, 3) {
 - Added `manhattan_distance` on `CartesianPosition`
 - Added a `direction` helper on `<C: CartesianCoordinates> CartesianGrid<C>`
 
-## Version 0.5.0 (2024-03-12)
+## Version 0.5.0 (2025-03-12)
 
 - Updated to use Bevy 0.15
 - Changed `NodeRef` trait to be generic over the concrete `Grid` type
@@ -223,7 +224,7 @@ Support more grid types than just cartesian grids:
     - Added an associated type `Direction`
   - Added `Grid` generic trait to represent a generic topology
   - Added a generic `Grid` parameter to `GridData`
-  - Added a `cartesian` module to contazin cartesian specific implementations:
+  - Added a `cartesian` module to contain cartesian specific implementations:
     - Changed `GridDefinition` to `CartesianGrid`
     - Added `CartesianCoordinates` trait
 

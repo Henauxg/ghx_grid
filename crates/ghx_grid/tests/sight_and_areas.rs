@@ -116,13 +116,15 @@ struct Dungeon<C: CoordinateSystem> {
 }
 
 impl<C: CoordinateSystem> Dungeon<C> {
-    fn random(grid: &RegularGrid<C>, seed: &mut u64) -> Self {
-        let is_pillar = GridData::from_fn(grid.clone(), |_| next_random(seed) % 6 == 0);
+    /// Puts a pillar on one cell in `one_in`, and a wall on as many edges.
+    fn random(grid: &RegularGrid<C>, seed: &mut u64, one_in: u64) -> Self {
+        let is_pillar =
+            GridData::from_fn(grid.clone(), |_| next_random(seed).is_multiple_of(one_in));
         let mut is_wall = EdgeData::new(grid.clone(), false);
         for index in grid.indexes() {
             for &direction in grid.coord_system().directions() {
                 if let Some(is_wall) = is_wall.get_mut(index, direction) {
-                    *is_wall = next_random(seed) % 8 == 0;
+                    *is_wall = next_random(seed).is_multiple_of(one_in);
                 }
             }
         }
@@ -263,7 +265,7 @@ fn two_cells_see_each_other() {
         let mut visible_count = 0;
         let cells = positions(grid);
         for _ in 0..10 {
-            let map = Dungeon::random(grid, &mut seed);
+            let map = Dungeon::random(grid, &mut seed, 5);
             for &from in &cells {
                 for &to in &cells {
                     let is_visible = sight::has_line_of_sight(&map, from, to);
@@ -348,7 +350,7 @@ fn a_corner_sees_the_same_from_each_cell_around_it() {
     for columns in [1, 2, 5] {
         let grid = RegularGrid::new_hex_2d(columns, 4).looping_x();
         for _ in 0..20 {
-            let map = Dungeon::random(&grid, &mut seed);
+            let map = Dungeon::random(&grid, &mut seed, 5);
             for cell in positions(&grid) {
                 let Some(above) = grid.step(cell, Side1) else {
                     continue;
@@ -448,7 +450,7 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
 fn contains_and_cells_agree() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
         let mut seed = 2;
-        let map = Dungeon::random(grid, &mut seed);
+        let map = Dungeon::random(grid, &mut seed, 5);
         let cells = positions(grid);
         for area in areas(grid) {
             for spread in SPREADS {
@@ -471,13 +473,82 @@ fn contains_and_cells_agree() {
 }
 
 #[test]
+fn the_cells_of_an_area_around_a_looping_axis_are_in_order() {
+    let grid = RegularGrid::new_cartesian_2d(10, 10).looping_x();
+    let cells = [(0, 0), (1, 0), (9, 0), (0, 1), (1, 1), (9, 1)];
+    let cells = cells.map(GridPosition::from);
+    for spread in SPREADS {
+        let ball = Area::ball((0, 0), 1, Metric::new(Diagonals::One));
+        assert!(ball.with_spread(spread).cells(&grid).eq(cells));
+    }
+    // The second cell of this body comes before the first one.
+    let body = Area::ball(
+        AreaOrigin::body([(1, 0), (0, 0)].map(GridPosition::from)),
+        0,
+        Metric::new(Diagonals::One),
+    );
+    assert!(body
+        .cells(&grid)
+        .eq([(0, 0), (1, 0)].map(GridPosition::from)));
+}
+
+#[test]
+fn an_area_in_sight_has_the_cells_that_see_its_origin() {
+    /// On each map, one cell in this many has a pillar. The first map is full of them, and the last
+    /// one is almost empty.
+    const ONE_IN: [u64; 4] = [4, 8, 30, 200];
+
+    fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
+        let mut seed = 4;
+        let metric = Metric::new(Diagonals::One);
+        let cells = positions(grid);
+        for one_in in ONE_IN {
+            for _ in 0..15 {
+                let map = Dungeon::random(grid, &mut seed, one_in);
+                let origin = cells[next_random(&mut seed) as usize % cells.len()];
+                let ball = Area::ball(origin, 9, metric);
+                let seen = ball.clone().with_spread(Spread::InSight);
+                let expected = ball.cells(grid);
+                let expected: Vec<_> = expected
+                    .filter(|&cell| sight::has_line_of_sight(&map, origin, cell))
+                    .collect();
+                assert!(seen.cells(&map).eq(expected), "{origin:?} on {grid}");
+
+                let directions = grid.coord_system().directions();
+                let side = directions[next_random(&mut seed) as usize % directions.len()];
+                let mut others = directions.iter();
+                let corner =
+                    others.find_map(|&other| AreaOrigin::corner(grid, origin, side, other));
+                let Some(corner) = corner else {
+                    continue;
+                };
+                let ball = Area::ball(corner, 9, metric);
+                let seen = ball.clone().with_spread(Spread::InSight);
+                let expected = ball.cells(grid);
+                // This checks one cell at a time.
+                let expected: Vec<_> = expected.filter(|&cell| seen.contains(&map, cell)).collect();
+                assert!(seen.cells(&map).eq(expected), "{seen:?} on {grid}");
+            }
+        }
+    }
+    thread::scope(|scope| {
+        scope.spawn(|| check(&RegularGrid::new_cartesian_2d(20, 20)));
+        scope.spawn(|| check(&RegularGrid::new_hex_2d(20, 20)));
+        scope.spawn(|| check(&RegularGrid::new_cartesian_3d(12, 7, 12)));
+        scope.spawn(|| check(&RegularGrid::new_hex_3d(12, 7, 12)));
+        scope.spawn(|| check(&RegularGrid::new_cartesian_2d(9, 14).looping_x()));
+        scope.spawn(|| check(&RegularGrid::new_hex_2d(14, 8).looping_y().unwrap()));
+    });
+}
+
+#[test]
 fn an_area_that_goes_around_corners_reaches_more_cells() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
         let mut seed = 3;
         let metric = Metric::new(Diagonals::One);
         let mut has_difference = [false; 2];
         for _ in 0..10 {
-            let map = Dungeon::random(grid, &mut seed);
+            let map = Dungeon::random(grid, &mut seed, 5);
             for origin in positions(grid) {
                 let ball = Area::ball(origin, 3, metric);
                 let [all, seen, around] = [SPREADS[0], SPREADS[1], SPREADS[2]]

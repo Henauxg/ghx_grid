@@ -4,7 +4,6 @@
 //! any cell, and stop at obstacles.
 
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
 use std::slice;
 
 #[cfg(feature = "bevy")]
@@ -17,13 +16,15 @@ use bevy::reflect::Reflect;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::cell_geometry::{ExactOffset, Tiling};
+use crate::cell_set::CellSet;
 use crate::coordinate_system::CoordinateSystem;
-use crate::grid::GridIndex;
+use crate::field_of_view::FieldOfView;
 use crate::metric::Metric;
 use crate::obstacles::Obstacles;
 use crate::position::GridPosition;
 use crate::regular_grid::RegularGrid;
-use crate::sight::{self, Viewpoint};
+use crate::sight::LinesOfSight;
+use crate::viewpoint::Viewpoint;
 
 /// The point or the body from which an [`Area`] starts.
 ///
@@ -481,43 +482,64 @@ impl Area {
         &self,
         map: &'map O,
     ) -> impl Iterator<Item = GridPosition> + use<'map, O> {
-        let grid = map.grid();
-        let indexes = self.indexes(map).into_iter();
-        indexes.filter_map(|index| grid.pos_from_index(index))
+        self.list_cells(map).into_iter()
     }
 
-    fn indexes<O: Obstacles>(&self, map: &O) -> BTreeSet<GridIndex> {
+    /// Lists the cells in the order of their index.
+    fn list_cells<O: Obstacles>(&self, map: &O) -> Vec<GridPosition> {
         let grid = map.grid();
         match &self.kind {
             AreaKind::Cuboid { min, max } => {
                 let end = |max: u32, size: u32| max.saturating_add(1).min(size);
-                let mut indexes = BTreeSet::new();
+                let mut cells = Vec::new();
                 for z in min.z..end(max.z, grid.size_z()) {
                     for y in min.y..end(max.y, grid.size_y()) {
                         let xs = min.x..end(max.x, grid.size_x());
-                        indexes.extend(xs.filter_map(|x| grid.index_from_coords(x, y, z)));
+                        cells.extend(xs.map(|x| GridPosition::new(x, y, z)));
                     }
                 }
-                indexes
+                cells
             }
             AreaKind::FromOrigin {
                 origin,
                 shape,
                 spread,
-            } => shape_indexes(map, origin, *shape, *spread),
+            } => shape_cells(map, origin, *shape, *spread),
             AreaKind::Any(areas) => {
-                let indexes = areas.iter().map(|area| area.indexes(map));
-                indexes.reduce(|a, b| &a | &b).unwrap_or_default()
+                let mut cells: Vec<GridPosition> = Vec::new();
+                for area in areas {
+                    cells.extend(area.list_cells(map));
+                }
+                sort_cells(&mut cells);
+                cells
             }
             AreaKind::All { included, excluded } => {
-                let indexes = included.iter().map(|area| area.indexes(map));
-                let common = indexes.reduce(|a, b| &a & &b);
-                let common = common.unwrap_or_else(|| grid.indexes().collect());
-                let excluded = excluded.iter().map(|area| area.indexes(map));
-                excluded.fold(common, |common, excluded| &common - &excluded)
+                let mut included = included.iter();
+                let mut cells: Vec<GridPosition> = if let Some(area) = included.next() {
+                    area.list_cells(map)
+                } else {
+                    let indexes = grid.indexes();
+                    let cells = indexes.filter_map(|index| grid.pos_from_index(index));
+                    cells.collect()
+                };
+                for area in included {
+                    let other = CellSet::new(&area.list_cells(map));
+                    cells.retain(|&cell| other.contains(cell));
+                }
+                for area in excluded {
+                    let other = CellSet::new(&area.list_cells(map));
+                    cells.retain(|&cell| !other.contains(cell));
+                }
+                cells
             }
         }
     }
+}
+
+/// Sorts cells in the order of their index, and removes those that are there twice.
+fn sort_cells(cells: &mut Vec<GridPosition>) {
+    cells.sort_unstable_by_key(|cell| (cell.z, cell.y, cell.x));
+    cells.dedup();
 }
 
 fn is_in_box(cell: GridPosition, min: GridPosition, max: GridPosition) -> bool {
@@ -548,7 +570,7 @@ enum AreaOnMap<'area, C: CoordinateSystem> {
         spread: Spread,
         geometry: OnceCell<Geometry<'area, C>>,
         /// The cells that the shape reaches around corners.
-        reached: OnceCell<BTreeSet<GridIndex>>,
+        reached: OnceCell<CellSet>,
     },
     Any(Vec<Self>),
     All {
@@ -622,7 +644,7 @@ impl<'area, C: CoordinateSystem> AreaOnMap<'area, C> {
                         // Another part of a combination can be the one that needs this search.
                         let is_in = geometry.sees(map, cell) || {
                             let reached = reached.get_or_init(|| geometry.around_corners(map));
-                            reached.contains(&grid.index_from_pos_unchecked(cell))
+                            reached.contains(cell)
                         };
                         Some(is_in)
                     }
@@ -652,28 +674,23 @@ fn decide(answers: impl Iterator<Item = Option<bool>>, deciding: bool) -> Option
     (!is_missing).then_some(!deciding)
 }
 
-fn shape_indexes<O: Obstacles>(
+fn shape_cells<O: Obstacles>(
     map: &O,
     origin: &AreaOrigin,
     shape: Shape,
     spread: Spread,
-) -> BTreeSet<GridIndex> {
+) -> Vec<GridPosition> {
     let geometry = Geometry::new(map.grid(), origin, shape);
-    let cells: BTreeSet<GridIndex> = match spread {
-        Spread::ThroughObstacles => return geometry.indexes(),
-        Spread::InSight => geometry.indexes(),
-        Spread::AroundCorners => geometry.around_corners(map),
-    };
-    let is_kept = |&index: &GridIndex| {
-        let cell = map.grid().pos_from_index(index);
-        cell.is_some_and(|cell| match spread {
-            Spread::ThroughObstacles => true,
-            Spread::InSight => geometry.sees(map, cell),
-            // A ring spreads through its inside, which is not a part of it.
-            Spread::AroundCorners => geometry.contains(cell),
-        })
-    };
-    cells.into_iter().filter(is_kept).collect()
+    let mut cells = geometry.cells();
+    match spread {
+        Spread::ThroughObstacles => (),
+        Spread::InSight => cells = geometry.keep_in_sight(map, cells),
+        Spread::AroundCorners => {
+            let reached = geometry.around_corners(map);
+            cells.retain(|&cell| reached.contains(cell));
+        }
+    }
+    cells
 }
 
 /// An area from an origin, on a grid.
@@ -702,6 +719,38 @@ struct Beam {
     direction: ExactOffset,
     length: u32,
     width: BeamWidth,
+    limits: BeamLimits,
+}
+
+/// What [`Beam::covers`] compares for each cell. The distances are multiplied by the length of the
+/// direction, which makes them whole numbers.
+#[derive(Clone, Copy)]
+struct BeamLimits {
+    squared_direction: i128,
+    /// The largest distance along the direction.
+    max_forward: i128,
+    /// The largest value of 4 times the squared distance to the middle of a line. For a cone,
+    /// it is 0 and nothing reads it.
+    max_sideways: i128,
+}
+
+impl BeamLimits {
+    fn new(tiling: Tiling, direction: ExactOffset, length: u32, width: BeamWidth) -> Self {
+        let squared_direction = tiling.dot(direction, direction);
+        let squared_cell = tiling.squared_cell().saturating_mul(squared_direction);
+        let squared_cells = |count: u32| {
+            let count = i128::from(count);
+            squared_cell.saturating_mul(count * count)
+        };
+        Self {
+            squared_direction,
+            max_forward: squared_cells(length).isqrt(),
+            max_sideways: match width {
+                BeamWidth::Growing => 0,
+                BeamWidth::Cells(width) => squared_cells(width),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -722,33 +771,41 @@ impl Beam {
         width: BeamWidth,
     ) -> Option<Self> {
         let tiling = grid.coord_system().tiling();
-        let beams = viewpoints.iter().flat_map(|&start| {
-            offsets(grid, start, towards).map(move |direction| Self {
-                start,
-                direction,
-                length,
-                width,
-            })
-        });
+        let mut beams = Vec::new();
+        for &start in viewpoints {
+            start.for_each_way(grid, towards, |direction| {
+                beams.push(Self {
+                    start,
+                    direction,
+                    length,
+                    width,
+                    limits: BeamLimits::new(tiling, direction, length, width),
+                });
+            });
+        }
+        let beams = beams.into_iter();
         beams.min_by_key(|beam| tiling.dot(beam.direction, beam.direction))
     }
 
     /// Returns whether the beam covers the point at the end of this way from its start.
     fn covers(&self, tiling: Tiling, way: ExactOffset) -> bool {
-        let Some(aim) = Aim::new(tiling, self.direction, way) else {
+        let forward = tiling.dot(way, self.direction);
+        if forward <= 0 || forward > self.limits.max_forward {
             return false;
-        };
-        let is_wide_enough = match self.width {
+        }
+        let squared_forward = forward.saturating_mul(forward);
+        let squared_distance = tiling.dot(way, way);
+        let squared_distance = squared_distance.saturating_mul(self.limits.squared_direction);
+        match self.width {
             // The angle on each side has a tangent of 1/2, and a squared cosine of 4/5.
             BeamWidth::Growing => {
-                aim.squared_distance.saturating_mul(4) <= aim.squared_forward.saturating_mul(5)
+                squared_distance.saturating_mul(4) <= squared_forward.saturating_mul(5)
             }
-            BeamWidth::Cells(width) => {
-                let squared_sideways = aim.squared_distance.saturating_sub(aim.squared_forward);
-                squared_sideways.saturating_mul(4) <= aim.squared_cells(width)
+            BeamWidth::Cells(_) => {
+                let squared_sideways = squared_distance.saturating_sub(squared_forward);
+                squared_sideways.saturating_mul(4) <= self.limits.max_sideways
             }
-        };
-        is_wide_enough && aim.is_within(self.length)
+        }
     }
 
     /// Returns a distance from the start that no cell of the beam exceeds.
@@ -809,157 +866,215 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
                 ..
             } => {
                 let tiling = self.grid.coord_system().tiling();
-                let viewpoints = viewpoints.iter();
-                let ways = viewpoints.flat_map(|&viewpoint| offsets(self.grid, viewpoint, cell));
-                let distance = ways.map(|way| metric.measure(tiling, way)).min();
+                let mut distance = None;
+                for viewpoint in viewpoints {
+                    viewpoint.for_each_way(self.grid, cell, |way| {
+                        let other = metric.measure(tiling, way);
+                        distance =
+                            Some(distance.map_or(other, |distance: u32| distance.min(other)));
+                    });
+                }
                 distance.is_some_and(|distance| min_distance <= distance && distance <= *max)
             }
             Reach::Beam(beam) => {
-                beam.is_some_and(|beam| self.covered_ways(beam, cell).next().is_some())
+                let mut is_covered = false;
+                if let Some(beam) = beam {
+                    self.for_each_covered_way(beam, cell, |_| is_covered = true);
+                }
+                is_covered
             }
         }
     }
 
-    /// Returns the ways to a cell that a cone or a line covers. If an axis loops, these are not
-    /// always the shortest ones.
-    fn covered_ways(
+    /// Calls `visit` with each way to a cell that a cone or a line covers. If an axis loops, these
+    /// are not always the shortest ones.
+    #[inline]
+    fn for_each_covered_way(
         &self,
-        beam: Beam,
+        beam: &Beam,
         cell: GridPosition,
-    ) -> impl Iterator<Item = ExactOffset> + '_ {
+        mut visit: impl FnMut(ExactOffset),
+    ) {
         let tiling = self.grid.coord_system().tiling();
         // All the way around a looping axis, the beam would come back to its start.
-        let is_start = beam.start.is_centre() && beam.start.cell == cell;
-        let ways = (!is_start).then(|| offsets(self.grid, beam.start, cell));
-        let ways = ways.into_iter().flatten();
-        ways.filter(move |&way| beam.covers(tiling, way))
+        if beam.start.is_centre() && beam.start.cell == cell {
+            return;
+        }
+        beam.start.for_each_way(self.grid, cell, |way| {
+            if beam.covers(tiling, way) {
+                visit(way);
+            }
+        });
+    }
+
+    /// Calls `visit` with each way along which something on `viewpoint` can see a cell of the area.
+    fn for_each_way_to_see(
+        &self,
+        viewpoint: Viewpoint,
+        cell: GridPosition,
+        visit: impl FnMut(ExactOffset),
+    ) {
+        match &self.reach {
+            Reach::Ring { .. } => viewpoint.for_each_shortest_way(self.grid, cell, visit),
+            Reach::Beam(Some(beam)) => self.for_each_covered_way(beam, cell, visit),
+            Reach::Beam(None) => (),
+        }
     }
 
     fn sees<O: Obstacles<System = C>>(&self, map: &O, cell: GridPosition) -> bool {
+        let mut viewpoints = self.viewpoints().iter();
+        viewpoints.any(|&viewpoint| {
+            let mut lines = LinesOfSight::new(map, viewpoint);
+            self.is_on_line(&mut lines, cell)
+        })
+    }
+
+    /// Returns whether one of these lines of sight reaches a cell of the area.
+    fn is_on_line<O: Obstacles<System = C>>(
+        &self,
+        lines: &mut LinesOfSight<'_, O>,
+        cell: GridPosition,
+    ) -> bool {
+        let mut is_in_sight = false;
+        self.for_each_way_to_see(lines.from(), cell, |way| {
+            is_in_sight = is_in_sight || lines.sees_along(way);
+        });
+        is_in_sight
+    }
+
+    fn viewpoints(&self) -> &[Viewpoint] {
         match &self.reach {
-            Reach::Ring { viewpoints, .. } => {
-                let mut viewpoints = viewpoints.iter();
-                viewpoints.any(|&viewpoint| sight::sees(map, viewpoint, cell))
+            Reach::Ring { viewpoints, .. } => viewpoints,
+            Reach::Beam(Some(beam)) => slice::from_ref(&beam.start),
+            Reach::Beam(None) => &[],
+        }
+    }
+
+    /// Returns the lines of sight from each viewpoint.
+    fn lines_of_sight<'map, O: Obstacles<System = C>>(
+        &self,
+        map: &'map O,
+    ) -> Vec<LinesOfSight<'map, O>> {
+        let viewpoints = self.viewpoints().iter();
+        viewpoints
+            .map(|&viewpoint| LinesOfSight::new(map, viewpoint))
+            .collect()
+    }
+
+    /// Returns the cells in sight among some cells of the area.
+    fn keep_in_sight<O: Obstacles<System = C>>(
+        &self,
+        map: &O,
+        cells: Vec<GridPosition>,
+    ) -> Vec<GridPosition> {
+        let cells = cells.into_iter().map(|cell| (cell, false));
+        let mut cells: Vec<(GridPosition, bool)> = cells.collect();
+        for &viewpoint in self.viewpoints() {
+            let mut ways = Vec::with_capacity(cells.len());
+            for (index, (cell, is_in_sight)) in cells.iter().enumerate() {
+                if !is_in_sight {
+                    self.for_each_way_to_see(viewpoint, *cell, |way| ways.push((index, way)));
+                }
             }
-            Reach::Beam(beam) => beam.is_some_and(|beam| {
-                let mut ways = self.covered_ways(beam, cell);
-                ways.any(|way| sight::sees_along(map, beam.start, way))
-            }),
+            let only_ways = ways.iter().map(|&(_, way)| way);
+            let mut field_of_view = FieldOfView::new(map, viewpoint, only_ways);
+            for (index, way) in ways {
+                if let Some((_, is_in_sight)) = cells.get_mut(index) {
+                    *is_in_sight = *is_in_sight || field_of_view.sees_along(way);
+                }
+            }
         }
+        let in_sight = cells.into_iter().filter(|(_, is_in_sight)| *is_in_sight);
+        in_sight.map(|(cell, _)| cell).collect()
     }
 
-    fn indexes(&self) -> BTreeSet<GridIndex> {
-        self.indexes_beyond(self.min_distance())
+    /// Returns whether a cell of the area is in sight. `lines` are the
+    /// [`lines_of_sight`](Self::lines_of_sight) of this area.
+    fn is_in_sight<O: Obstacles<System = C>>(
+        &self,
+        lines: &mut [LinesOfSight<'_, O>],
+        cell: GridPosition,
+    ) -> bool {
+        let mut lines = lines.iter_mut();
+        lines.any(|lines| self.is_on_line(lines, cell))
     }
 
-    fn indexes_beyond(&self, min_distance: u32) -> BTreeSet<GridIndex> {
-        let (viewpoints, length, is_full_height) = match &self.reach {
-            Reach::Ring {
-                viewpoints,
-                max,
-                metric,
-                ..
-            } => (viewpoints.as_slice(), *max, metric.vertical.is_none()),
-            Reach::Beam(Some(beam)) => (slice::from_ref(&beam.start), beam.max_distance(), false),
-            Reach::Beam(None) => return BTreeSet::new(),
+    fn cells(&self) -> Vec<GridPosition> {
+        self.cells_beyond(self.min_distance())
+    }
+
+    /// Lists the cells in the order of their index, as if a ring started at `min_distance`.
+    fn cells_beyond(&self, min_distance: u32) -> Vec<GridPosition> {
+        let (length, is_full_height) = match &self.reach {
+            Reach::Ring { max, metric, .. } => (*max, metric.vertical.is_none()),
+            Reach::Beam(Some(beam)) => (beam.max_distance(), false),
+            Reach::Beam(None) => return Vec::new(),
         };
-        // The rows of a hex grid are closer to each other than the columns.
-        let half_size = length.saturating_add(length / 4 + 1);
-        let box_around = |viewpoint: &Viewpoint| {
+        let half_size = match self.grid.coord_system().tiling() {
+            Tiling::Square => length,
+            // The rows are closer to each other than the columns.
+            Tiling::Hex => length.saturating_add(length / 4 + 1),
+        };
+        let mut cells = Vec::new();
+        let is_in = |cell| self.contains_beyond(cell, min_distance);
+        if let [viewpoint] = self.viewpoints() {
+            let centre = viewpoint.cell;
             self.grid
-                .cells_around(viewpoint.cell, half_size, is_full_height)
-        };
-        let is_in = |cell: &GridPosition| self.contains_beyond(*cell, min_distance);
-        let index_of = |cell| self.grid.index_from_pos(cell);
-        if let [viewpoint] = viewpoints {
-            let cells = box_around(viewpoint).filter(is_in);
-            return cells.filter_map(index_of).collect();
+                .add_cells_around(centre, half_size, is_full_height, &mut cells, is_in);
+            return cells;
         }
-        // The boxes of a body overlap, and it takes longer to measure a cell than to find it here.
-        let candidates = viewpoints.iter().flat_map(box_around);
-        let mut candidates: BTreeSet<GridIndex> = candidates.filter_map(index_of).collect();
-        candidates.retain(|&index| self.grid.pos_from_index(index).as_ref().is_some_and(is_in));
-        candidates
+        // The boxes of a body overlap. Removing the copies from time to time limits the memory, and
+        // doing it after each box would take long.
+        let mut unique_count = 0;
+        for viewpoint in self.viewpoints() {
+            let centre = viewpoint.cell;
+            self.grid
+                .add_cells_around(centre, half_size, is_full_height, &mut cells, |_| true);
+            if cells.len() / 4 > unique_count {
+                sort_cells(&mut cells);
+                unique_count = cells.len();
+            }
+        }
+        // It takes longer to measure a cell than to sort it, so this measures each cell only once.
+        sort_cells(&mut cells);
+        cells.retain(|&cell| is_in(cell));
+        cells
     }
 
     /// Returns the cells in sight, and those that can be reached from them without leaving the
     /// area. It includes the inside of a ring.
-    fn around_corners<O: Obstacles<System = C>>(&self, map: &O) -> BTreeSet<GridIndex> {
-        let mut not_reached = self.indexes_beyond(0);
-        let mut reached = BTreeSet::new();
+    fn around_corners<O: Obstacles<System = C>>(&self, map: &O) -> CellSet {
+        let cells = self.cells_beyond(0);
+        let mut not_reached = CellSet::new(&cells);
+        let mut reached = CellSet::empty_around(&cells);
+        let mut lines = self.lines_of_sight(map);
         let mut to_leave = Vec::new();
-        not_reached.retain(|&index| {
-            let cell = self.grid.pos_from_index(index);
-            let Some(cell) = cell.filter(|&cell| self.sees(map, cell)) else {
-                return true;
-            };
-            reached.insert(index);
-            to_leave.push(cell);
-            false
-        });
-        while let Some(cell) = to_leave.pop() {
-            if map.blocks_cell(cell) {
+        // Spreading is faster than looking, so this only looks at the cells that nothing reached
+        // yet. The first ones are those where it can spread the furthest.
+        let starts = self.viewpoints().iter().map(|viewpoint| viewpoint.cell);
+        for cell in starts.chain(cells) {
+            if !not_reached.contains(cell) || !self.is_in_sight(&mut lines, cell) {
                 continue;
             }
-            for &direction in self.grid.coord_system().directions() {
-                let Some(next) = self.grid.step(cell, direction) else {
+            not_reached.remove(cell);
+            reached.insert(cell);
+            to_leave.push(cell);
+            while let Some(cell) = to_leave.pop() {
+                if map.blocks_cell(cell) {
                     continue;
-                };
-                let index = self.grid.index_from_pos_unchecked(next);
-                if not_reached.contains(&index) && !map.blocks_edge(cell, direction) {
-                    not_reached.remove(&index);
-                    reached.insert(index);
-                    to_leave.push(next);
+                }
+                for &direction in self.grid.coord_system().directions() {
+                    let Some(next) = self.grid.step(cell, direction) else {
+                        continue;
+                    };
+                    if not_reached.contains(next) && !map.blocks_edge(cell, direction) {
+                        not_reached.remove(next);
+                        reached.insert(next);
+                        to_leave.push(next);
+                    }
                 }
             }
         }
         reached
-    }
-}
-
-/// Returns the difference from a point to the centre of a cell. There are several if an axis loops,
-/// and none if the cell is outside the grid.
-fn offsets<C: CoordinateSystem>(
-    grid: &RegularGrid<C>,
-    from: Viewpoint,
-    to: GridPosition,
-) -> impl Iterator<Item = ExactOffset> + '_ {
-    let deltas = grid.contains(to).then(|| grid.deltas(from.cell, to));
-    let to_offset = move |delta| {
-        let offset = grid.coord_system().exact_offset(from.cell, delta);
-        offset - from.offset
-    };
-    deltas.into_iter().flatten().map(to_offset)
-}
-
-/// Where a cell is, seen in a direction. Every value is multiplied by the squared length of the
-/// direction, which makes them whole numbers.
-struct Aim {
-    squared_distance: i128,
-    /// The squared distance along the direction.
-    squared_forward: i128,
-    /// The squared width of a cell.
-    squared_cell: i128,
-}
-
-impl Aim {
-    /// Returns `None` if the cell is not in front, or if there is no direction.
-    fn new(tiling: Tiling, direction: ExactOffset, cell: ExactOffset) -> Option<Self> {
-        let forward = tiling.dot(cell, direction);
-        let squared_direction = tiling.dot(direction, direction);
-        (forward > 0).then(|| Self {
-            squared_distance: tiling.dot(cell, cell).saturating_mul(squared_direction),
-            squared_forward: forward.saturating_mul(forward),
-            squared_cell: tiling.squared_cell().saturating_mul(squared_direction),
-        })
-    }
-
-    fn squared_cells(&self, count: u32) -> i128 {
-        let count = i128::from(count);
-        self.squared_cell.saturating_mul(count * count)
-    }
-
-    fn is_within(&self, length: u32) -> bool {
-        self.squared_forward <= self.squared_cells(length)
     }
 }

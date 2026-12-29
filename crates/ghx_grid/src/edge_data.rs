@@ -185,15 +185,14 @@ impl<C: CoordinateSystem, T> EdgeData<C, T> {
         cell: &impl CellRef<C, RegularGrid<C>>,
         direction: C::Direction,
     ) -> Option<usize> {
-        let index = cell.to_index(&self.grid)?;
-        let neighbour = self
-            .grid
-            .step(self.grid.pos_from_index(index)?, direction)?;
-        let (index, direction) = if is_stored(direction) {
-            (index, direction)
+        let cell = cell.to_pos(&self.grid)?;
+        let neighbour = self.grid.step(cell, direction)?;
+        let (cell, direction) = if is_stored(direction) {
+            (cell, direction)
         } else {
-            (self.grid.index_from_pos(neighbour)?, direction.opposite())
+            (neighbour, direction.opposite())
         };
+        let index = self.grid.index_from_pos_unchecked(cell);
         let directions = self.grid.coord_system().directions();
         let target: DirectionIndex = direction.into();
         let mut stored = directions.iter().filter(|other| is_stored(**other));

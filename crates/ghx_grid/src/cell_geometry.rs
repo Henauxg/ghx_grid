@@ -1,6 +1,5 @@
 //! The exact places of cells and corners, in whole numbers.
 
-use std::cmp::Ordering;
 use std::ops::{Add, Sub};
 
 #[cfg(feature = "bevy")]
@@ -91,12 +90,15 @@ impl Sub for ExactOffset {
 const HEX_CORNERS: [(i64, i64); 6] = [(0, 2), (1, 1), (1, -1), (0, -2), (-1, -1), (-1, 1)];
 
 /// Two parallel sides of a cell.
-struct Sides {
+pub(crate) struct Sides {
     /// A direction across them.
     across: ExactOffset,
     /// How far they are from the centre in this direction.
-    distance: i64,
+    pub(crate) distance: i64,
 }
+
+/// The number of pairs of sides of a cell, for the tiling that has the most.
+pub(crate) const SIDES_COUNT: usize = 4;
 
 impl Sides {
     const fn new(x: i64, y: i64, up: i64, distance: i64) -> Self {
@@ -105,14 +107,23 @@ impl Sides {
             distance,
         }
     }
+
+    /// Returns how far an offset goes across these sides, in the units of [`distance`](Self::distance).
+    #[inline]
+    pub(crate) fn project(&self, offset: ExactOffset) -> i64 {
+        // The numbers of a direction are small.
+        self.across.x * offset.x + self.across.y * offset.y + self.across.up * offset.up
+    }
 }
 
-const SQUARE_SIDES: [Sides; 3] = [
+const SQUARE_SIDES: [Sides; SIDES_COUNT] = [
     Sides::new(1, 0, 0, 1),
     Sides::new(0, 1, 0, 1),
     Sides::new(0, 0, 1, 1),
+    // A square has one pair less than a hex. No line goes across this one.
+    Sides::new(0, 0, 0, 1),
 ];
-const HEX_SIDES: [Sides; 4] = [
+const HEX_SIDES: [Sides; SIDES_COUNT] = [
     Sides::new(1, 0, 0, 1),
     Sides::new(1, 1, 0, 2),
     Sides::new(1, -1, 0, 2),
@@ -126,7 +137,9 @@ pub(crate) enum LayerDistance {
 }
 
 impl Tiling {
-    fn sides(self) -> &'static [Sides] {
+    /// Returns each pair of sides. A square has fewer than a hex, so its last pair is one that no
+    /// line crosses.
+    pub(crate) fn sides(self) -> &'static [Sides; SIDES_COUNT] {
         match self {
             Self::Square => &SQUARE_SIDES,
             Self::Hex => &HEX_SIDES,
@@ -135,6 +148,7 @@ impl Tiling {
 
     /// Returns the dot product. With [`squared_cell`](Self::squared_cell), it gives real lengths
     /// and angles. A layer is as high as a cell is wide.
+    #[inline]
     pub(crate) fn dot(self, a: ExactOffset, b: ExactOffset) -> i128 {
         let product = |a: i64, b: i64| i128::from(a) * i128::from(b);
         let (x, y, up) = (product(a.x, b.x), product(a.y, b.y), product(a.up, b.up));
@@ -151,6 +165,47 @@ impl Tiling {
             Self::Square => 4,
             Self::Hex => 12,
         }
+    }
+
+    /// Returns the place of a cell on three axes, where each step to a neighbour changes a
+    /// coordinate by at most 1. `centre` leads to it from the centre of another cell.
+    #[inline]
+    pub(crate) fn coordinates(self, centre: ExactOffset) -> [i64; 3] {
+        let ExactOffset { x, y, up } = centre;
+        match self {
+            Self::Square => [x / 2, y / 2, up / 2],
+            Self::Hex => {
+                let row = y / 3;
+                [(x - row) / 2, row, up / 2]
+            }
+        }
+    }
+
+    /// Returns the number of steps to the centre of a cell, from the centre of another one. On a
+    /// square grid, `way` can also start at a corner, which is one column and one row away from the
+    /// cells around it.
+    #[inline]
+    pub(crate) fn steps_away(self, way: ExactOffset) -> u64 {
+        let on_layer = match self {
+            Self::Square => way.x.unsigned_abs().div_ceil(2) + way.y.unsigned_abs().div_ceil(2),
+            Self::Hex => hex_steps(way.x, way.y),
+        };
+        on_layer + way.up.unsigned_abs() / 2
+    }
+
+    /// Returns the number of neighbours of a cell from which a step to this cell goes away from the
+    /// start of `way`, as [`steps_away`](Self::steps_away) measures it.
+    #[inline]
+    pub(crate) fn last_steps_count(self, way: ExactOffset) -> u8 {
+        let (x, y) = (way.x.abs(), way.y.abs());
+        let on_layer = match self {
+            Self::Square => u8::from(x > 1) + u8::from(y > 1),
+            Self::Hex if x == 0 && y == 0 => 0,
+            // The cells in a straight line from the start.
+            Self::Hex if y == 0 || y == 3 * x => 1,
+            Self::Hex => 2,
+        };
+        on_layer + u8::from(way.up != 0)
     }
 
     /// Returns whether an offset on a layer leads from the centre of a cell to another centre.
@@ -204,103 +259,4 @@ fn hex_steps(x: i64, y: i64) -> u64 {
     q.unsigned_abs()
         .max(r.unsigned_abs())
         .max((q + r).unsigned_abs())
-}
-
-/// The part of a line that is in a cell, from 0 at the start of the line to 1 at its end.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct LinePart {
-    pub(crate) enter: Fraction,
-    pub(crate) leave: Fraction,
-}
-
-impl LinePart {
-    /// Returns whether the line only touches the cell at one point.
-    pub(crate) fn is_point(&self) -> bool {
-        self.enter == self.leave
-    }
-}
-
-/// A line between two points. Its results are exact.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ExactLine {
-    pub(crate) tiling: Tiling,
-    pub(crate) start: ExactOffset,
-    pub(crate) end: ExactOffset,
-}
-
-impl ExactLine {
-    pub(crate) fn change(&self) -> ExactOffset {
-        self.end - self.start
-    }
-
-    /// Returns the part of the line that is in the cell whose centre is at `centre`, or `None` if
-    /// the line does not touch this cell. The sides of a cell belong to it.
-    pub(crate) fn part_in(&self, centre: ExactOffset) -> Option<LinePart> {
-        let (start, change) = (self.start - centre, self.change());
-        let mut enter = Fraction {
-            numerator: 0,
-            denominator: 1,
-        };
-        let mut leave = Fraction {
-            numerator: 1,
-            denominator: 1,
-        };
-        for sides in self.tiling.sides() {
-            let distance = sides.distance;
-            let position = project(sides.across, start);
-            let slope = project(sides.across, change);
-            if slope == 0 {
-                if position.abs() > distance {
-                    return None;
-                }
-                continue;
-            }
-            // Seen from the direction of the line, its slope is positive.
-            let position = position * slope.signum();
-            let denominator = slope.abs();
-            enter = enter.max(Fraction {
-                numerator: -distance - position,
-                denominator,
-            });
-            leave = leave.min(Fraction {
-                numerator: distance - position,
-                denominator,
-            });
-        }
-        (enter <= leave).then_some(LinePart { enter, leave })
-    }
-}
-
-/// A fraction with a positive denominator.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Fraction {
-    numerator: i64,
-    denominator: i64,
-}
-
-impl Ord for Fraction {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let product = |a: i64, b: i64| i128::from(a) * i128::from(b);
-        let left = product(self.numerator, other.denominator);
-        left.cmp(&product(other.numerator, self.denominator))
-    }
-}
-
-impl PartialOrd for Fraction {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Fraction {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for Fraction {}
-
-/// Returns the dot product with a direction of [`Tiling::sides`], which only has small numbers.
-fn project(across: ExactOffset, point: ExactOffset) -> i64 {
-    across.x * point.x + across.y * point.y + across.up * point.up
 }

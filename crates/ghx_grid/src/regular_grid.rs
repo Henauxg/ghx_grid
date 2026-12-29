@@ -515,14 +515,30 @@ impl<C: CoordinateSystem> RegularGrid<C> {
         })
     }
 
-    /// Returns the cells of a box around `centre`, up to `half_size` cells away on each axis. If
-    /// `is_full_height` is true, the box takes every layer.
-    pub(crate) fn cells_around(
+    /// Returns the change in position from one cell to another if no axis loops, or `None` if one
+    /// does.
+    #[inline]
+    pub(crate) fn only_delta(&self, from: GridPosition, to: GridPosition) -> Option<GridDelta> {
+        let is_looping = self.looping_x || self.looping_y || self.looping_z;
+        let way = |from, to| to_way(i64::from(to) - i64::from(from));
+        (!is_looping).then(|| GridDelta {
+            dx: way(from.x, to.x),
+            dy: way(from.y, to.y),
+            dz: way(from.z, to.z),
+        })
+    }
+
+    /// Adds the cells of a box around `centre` that `is_kept` accepts to `cells`, in the order of
+    /// their index. The box goes up to `half_size` cells away on each axis. If `is_full_height` is
+    /// true, it takes every layer.
+    pub(crate) fn add_cells_around(
         &self,
         centre: GridPosition,
         half_size: u32,
         is_full_height: bool,
-    ) -> impl Iterator<Item = GridPosition> {
+        cells: &mut Vec<GridPosition>,
+        is_kept: impl Fn(GridPosition) -> bool,
+    ) {
         let is_vertical = |delta| self.coord_system.exact_offset(centre, delta).up != 0;
         let half_size_on = |delta| {
             if is_full_height && is_vertical(delta) {
@@ -537,13 +553,12 @@ impl<C: CoordinateSystem> RegularGrid<C> {
         let cells_x = cells_on_axis(centre.x, half_x, self.size_x, self.looping_x);
         let cells_y = cells_on_axis(centre.y, half_y, self.size_y, self.looping_y);
         let cells_z = cells_on_axis(centre.z, half_z, self.size_z, self.looping_z);
-        cells_z.flat_map(move |z| {
-            let cells_x = cells_x.clone();
-            cells_y.clone().flat_map(move |y| {
-                let cells_x = cells_x.clone();
-                cells_x.map(move |x| GridPosition::new(x, y, z))
-            })
-        })
+        for &z in &cells_z {
+            for &y in &cells_y {
+                let row = cells_x.iter().map(|&x| GridPosition::new(x, y, z));
+                cells.extend(row.filter(|&cell| is_kept(cell)));
+            }
+        }
     }
 
     /// Creates data where each cell has the default value.
@@ -605,19 +620,19 @@ fn ways_on_axis(
         Some(forward) => (forward, Some(forward - size), None),
         None => (delta, None, None),
     };
-    // Only a grid with too many cells on an axis can have a larger difference.
-    let to_i32 = |way: i64| way.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     let ways = iter::once(first).chain(backward).chain(around);
-    ways.map(to_i32)
+    ways.map(to_way)
 }
 
-/// Returns the coordinates up to `half_size` cells away from `centre`, each one once.
-fn cells_on_axis(
-    centre: u32,
-    half_size: u32,
-    size: u32,
-    is_looping: bool,
-) -> impl Iterator<Item = u32> + Clone {
+/// Converts the difference between two coordinates, and stops at the limits of an `i32`.
+#[inline]
+fn to_way(difference: i64) -> i32 {
+    // Only a grid with too many cells on an axis can have a larger difference.
+    difference.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// Returns the coordinates up to `half_size` cells away from `centre`, each one once, in order.
+fn cells_on_axis(centre: u32, half_size: u32, size: u32, is_looping: bool) -> Vec<u32> {
     let (centre, half_size, size) = (i64::from(centre), i64::from(half_size), i64::from(size));
     let range = if is_looping && 2 * half_size < size {
         centre - half_size..centre + half_size + 1
@@ -626,7 +641,11 @@ fn cells_on_axis(
     } else {
         (centre - half_size).max(0)..(centre + half_size + 1).min(size)
     };
-    range.filter_map(move |cell| u32::try_from(cell.checked_rem_euclid(size)?).ok())
+    let cells = range.filter_map(|cell| u32::try_from(cell.checked_rem_euclid(size)?).ok());
+    let mut cells: Vec<u32> = cells.collect();
+    // The range can go around the axis.
+    cells.sort_unstable();
+    cells
 }
 
 impl<C: CoordinateSystem> Grid<C> for RegularGrid<C> {
@@ -677,6 +696,11 @@ impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for GridPosition {
     fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
         grid.index_from_pos(*self)
     }
+
+    #[inline]
+    fn to_pos(&self, grid: &RegularGrid<C>) -> Option<GridPosition> {
+        Some(*self).filter(|&pos| grid.contains(pos))
+    }
 }
 
 impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for (u32, u32) {
@@ -684,11 +708,21 @@ impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for (u32, u32) {
     fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
         grid.index_from_pos((*self).into())
     }
+
+    #[inline]
+    fn to_pos(&self, grid: &RegularGrid<C>) -> Option<GridPosition> {
+        GridPosition::from(*self).to_pos(grid)
+    }
 }
 
 impl<C: CoordinateSystem> CellRef<C, RegularGrid<C>> for (u32, u32, u32) {
     #[inline]
     fn to_index(&self, grid: &RegularGrid<C>) -> Option<GridIndex> {
         grid.index_from_pos((*self).into())
+    }
+
+    #[inline]
+    fn to_pos(&self, grid: &RegularGrid<C>) -> Option<GridPosition> {
+        GridPosition::from(*self).to_pos(grid)
     }
 }

@@ -47,6 +47,13 @@ pub trait CellRef<C: CoordinateSystem, G: Grid<C>> {
     /// An index is returned without a check.
     #[must_use]
     fn to_index(&self, grid: &G) -> Option<GridIndex>;
+
+    /// Returns the position of the cell, or `None` if it is outside the grid.
+    #[inline]
+    #[must_use]
+    fn to_pos(&self, grid: &G) -> Option<G::Position> {
+        grid.pos_from_index(self.to_index(grid)?)
+    }
 }
 
 impl<C: CoordinateSystem, G: Grid<C>> CellRef<C, G> for GridIndex {
