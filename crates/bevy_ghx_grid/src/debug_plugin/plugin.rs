@@ -7,8 +7,8 @@ use bevy::transform::TransformSystems;
 use ghx_grid::coordinate_system::CoordinateSystem;
 
 use super::markers::{
-    despawn_debug_markers, draw_debug_markers_2d, draw_debug_markers_3d,
-    insert_transform_on_new_markers, update_marker_positions, MarkerDespawnEvent, MarkersGroup,
+    draw_debug_markers_2d, draw_debug_markers_3d, insert_transform_on_new_markers,
+    update_marker_positions, MarkersGroup,
 };
 use super::view::{draw_debug_grids_2d, draw_debug_grids_3d, GridViewGizmoGroup};
 
@@ -50,7 +50,6 @@ impl<C: CoordinateSystem> Plugin for GridDebugPlugin<C> {
                     update_marker_positions::<C>,
                 )
                     .chain()
-                    .after(despawn_debug_markers)
                     .before(TransformSystems::Propagate),
                 (
                     draw_debug_grids_3d::<C>,
@@ -72,16 +71,10 @@ struct SharedPlugin;
 
 impl Plugin for SharedPlugin {
     fn build(&self, app: &mut App) {
-        use bevy::ecs::schedule::IntoScheduleConfigs;
         use bevy::gizmos::AppGizmoBuilder;
 
-        app.add_systems(
-            PostUpdate,
-            despawn_debug_markers.before(TransformSystems::Propagate),
-        )
-        .add_message::<MarkerDespawnEvent>()
-        .init_gizmo_group::<GridViewGizmoGroup>()
-        .init_gizmo_group::<MarkersGroup>();
+        app.init_gizmo_group::<GridViewGizmoGroup>()
+            .init_gizmo_group::<MarkersGroup>();
     }
 }
 
@@ -109,7 +102,7 @@ mod tests {
     use ghx_grid::position::CellPosition;
     use ghx_grid::regular_grid::RegularGrid;
 
-    use super::super::markers::{spawn_marker, GridMarker, MarkersGroup};
+    use super::super::markers::{despawn_markers, spawn_marker, GridMarker, MarkersGroup};
     use super::super::view::{
         DebugGridView, DebugGridView2dBundle, DebugGridView3dBundle, GridViewGizmoGroup,
     };
@@ -278,6 +271,39 @@ mod tests {
         app.update();
         app.world_mut().entity_mut(other).add_child(marker);
         assert_near(marker_centre(&mut app), Vec3::new(2.5, 3.5, 0.5));
+    }
+
+    #[test]
+    fn only_the_markers_that_a_grid_already_has_are_removed() {
+        let mut app = new_app();
+        let grid = app.world_mut().spawn(RegularGrid::new_hex_2d(2, 2)).id();
+        let other_grid = app.world_mut().spawn(RegularGrid::new_hex_2d(2, 2)).id();
+        let first = add_marker(&mut app, grid, 0, 0);
+        let second = add_marker(&mut app, grid, 1, 0);
+        let on_other_grid = add_marker(&mut app, other_grid, 0, 0);
+        let other_child = app.world_mut().spawn(Transform::default()).id();
+        app.world_mut().entity_mut(grid).add_child(other_child);
+
+        let mut commands = app.world_mut().commands();
+        let same_frame = spawn_marker(&mut commands, grid, Color::WHITE, CellPosition::default());
+        despawn_markers(&mut commands, grid);
+        let new = spawn_marker(&mut commands, grid, Color::WHITE, CellPosition::default());
+        app.world_mut().flush();
+
+        let all = [first, second, same_frame, on_other_grid, other_child, new];
+        let exists = |entity: &Entity| app.world().get_entity(*entity).is_ok();
+        let remaining: Vec<Entity> = all.into_iter().filter(exists).collect();
+        assert_eq!(remaining, [on_other_grid, other_child, new]);
+    }
+
+    #[test]
+    fn markers_of_a_despawned_grid_are_ignored() {
+        let mut app = new_app();
+        let grid = app.world_mut().spawn(RegularGrid::new_hex_2d(2, 2)).id();
+        add_marker(&mut app, grid, 0, 0);
+        app.world_mut().despawn(grid);
+        despawn_markers(&mut app.world_mut().commands(), grid);
+        app.world_mut().flush();
     }
 
     #[test]

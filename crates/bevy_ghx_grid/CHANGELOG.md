@@ -5,10 +5,21 @@
 ### Added
 
 - The example `explorer`, which shows paths, reachable cells and lines of sight on a square and a hex grid
+- `debug_plugin::markers::despawn_markers`, which removes the markers of a grid. It queues a command, so the markers that you spawn after the call stay
 
 ### Changed
 
 - Updated `ghx_grid` to 0.12, which renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, and where the indexes of cells and directions are types of their own. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
+
+### Removed
+
+- The message `MarkerDespawnEvent` and the system `despawn_debug_markers`. The message removed markers at the end of the frame, including those spawned after it was written. To update:
+
+| 0.11 | 0.12 |
+| --- | --- |
+| `MarkerDespawnEvent::Marker(marker)` | `commands.entity(marker).try_despawn()` |
+| `MarkerDespawnEvent::Grid(grid)` | `despawn_markers(&mut commands, grid)` |
+| `MarkerDespawnEvent::All` | `despawn_markers` for each grid |
 
 ## Version 0.11.0 (2026-12-29)
 

@@ -6,9 +6,8 @@
 //! - Click with the right button to add or remove a wall.
 
 use bevy::prelude::*;
-use bevy_ghx_grid::debug_plugin::markers::{self, GridMarker};
 use bevy_ghx_grid::debug_plugin::view::{DebugGridView, DebugGridView2dBundle};
-use bevy_ghx_grid::debug_plugin::GridDebugPlugin;
+use bevy_ghx_grid::debug_plugin::{markers, GridDebugPlugin};
 use bevy_ghx_grid::ghx_grid::cartesian::coordinates::Cartesian2D;
 use bevy_ghx_grid::ghx_grid::coordinate_system::CoordinateSystem;
 use bevy_ghx_grid::ghx_grid::grid::CellIndex;
@@ -357,7 +356,6 @@ fn show_map<C: CoordinateSystem>(
 /// Marks the cells of the path to the mouse, and writes its length above the grid.
 fn show_path<C: CoordinateSystem>(
     grid: Single<(Entity, MapData<C>, &PointedCell), MapOrMouseChanged<C>>,
-    old_markers: Query<&GridMarker>,
     mut titles: Query<(&Title, &mut Text2d)>,
     mut commands: Commands,
 ) {
@@ -369,10 +367,8 @@ fn show_path<C: CoordinateSystem>(
         .zip(to)
         .and_then(|(from, to)| pathfinding::astar(&Walker { walls }, from, to, |_| true));
 
+    markers::despawn_markers(&mut commands, entity);
     for &child in children {
-        if old_markers.contains(child) {
-            commands.entity(child).despawn();
-        }
         if let Ok((&Title(name), mut text)) = titles.get_mut(child) {
             text.0 = match (&path, pointed) {
                 (Some(path), _) if path.cost == 1 => format!("{name}: 1 step"),

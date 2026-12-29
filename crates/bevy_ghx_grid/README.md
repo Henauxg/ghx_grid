@@ -14,7 +14,7 @@ Uses and exports [`ghx_grid`](https://github.com/Henauxg/ghx_grid/tree/main/crat
 
 `GridDebugPlugin` draws the square and hex grids of `ghx_grid`, for debugging:
   - the lines of a 2D or 3D grid
-  - markers on some of its cells. `spawn_marker` adds a marker, and a `MarkerDespawnEvent` message removes markers.
+  - markers on some of its cells. `spawn_marker` adds a marker, and `despawn_markers` removes those of a grid.
 
 Add one plugin for each coordinate system that you use, `Cartesian2D`, `Cartesian3D`, `Hex2D` or `Hex3D`, then add `DebugGridView3d` to the entity of the grid. With a `Camera2d`, add `DebugGridView2d` instead, which does not support `Hex3D`:
 

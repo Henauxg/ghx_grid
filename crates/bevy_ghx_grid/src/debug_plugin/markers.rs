@@ -3,11 +3,10 @@
 use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::message::{Message, MessageReader};
+use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::query::{With, Without};
 use bevy::ecs::system::{Commands, Query};
-use bevy::ecs::world::Ref;
+use bevy::ecs::world::{Ref, World};
 use bevy::gizmos::config::GizmoConfigGroup;
 use bevy::gizmos::gizmos::Gizmos;
 use bevy::math::Vec3;
@@ -21,17 +20,6 @@ use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 use super::view::{self, DebugGridView, DebugGridView2d, DebugGridView3d};
-
-/// A message that removes markers.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MarkerDespawnEvent {
-    /// Removes this marker.
-    Marker(Entity),
-    /// Removes every marker of this grid.
-    Grid(Entity),
-    /// Removes every marker of every grid.
-    All,
-}
 
 /// A marker on a cell. It is a child of the grid, as [`spawn_marker`] creates it.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -67,38 +55,36 @@ pub fn spawn_marker(
     marker_entity
 }
 
-/// Removes the markers that each [`MarkerDespawnEvent`] names, and skips those that no longer
-/// exist.
+/// Removes every [`GridMarker`] that is a child of a grid. It does nothing if the grid no longer
+/// exists.
 ///
-/// [`GridDebugPlugin`](super::plugin::GridDebugPlugin) runs this system in
-/// [`PostUpdate`](bevy::app::PostUpdate). If you add it yourself, run it after the systems that
-/// write the messages.
-pub fn despawn_debug_markers(
-    mut commands: Commands,
-    mut marker_events: MessageReader<MarkerDespawnEvent>,
-    markers: Query<(&ChildOf, Entity), With<GridMarker>>,
-) {
-    for marker_event in marker_events.read() {
-        match marker_event {
-            MarkerDespawnEvent::Marker(marker_entity) => {
-                if markers.get(*marker_entity).is_ok() {
-                    commands.entity(*marker_entity).despawn();
-                }
-            }
-            MarkerDespawnEvent::Grid(grid_entity) => {
-                for (parent_grid, marker_entity) in markers.iter() {
-                    if parent_grid.parent() == *grid_entity {
-                        commands.entity(marker_entity).despawn();
-                    }
-                }
-            }
-            MarkerDespawnEvent::All => {
-                for (_parent_grid, marker_entity) in markers.iter() {
-                    commands.entity(marker_entity).despawn();
-                }
-            }
+/// The commands run in order, so the markers that you spawn after this call stay:
+///
+/// ```
+/// use bevy::color::Color;
+/// use bevy::ecs::entity::Entity;
+/// use bevy::ecs::system::Commands;
+/// use bevy_ghx_grid::debug_plugin::markers::{despawn_markers, spawn_marker};
+/// use ghx_grid::position::CellPosition;
+///
+/// fn mark_only(commands: &mut Commands, grid: Entity, cell: CellPosition) {
+///     despawn_markers(commands, grid);
+///     spawn_marker(commands, grid, Color::WHITE, cell);
+/// }
+/// ```
+///
+/// To remove a single marker, despawn the entity that [`spawn_marker`] returned.
+pub fn despawn_markers(commands: &mut Commands, grid_entity: Entity) {
+    commands.queue(move |world: &mut World| {
+        let Some(children) = world.get::<Children>(grid_entity) else {
+            return;
+        };
+        let is_marker = |&child: &Entity| world.get::<GridMarker>(child).is_some();
+        let markers: Vec<Entity> = children.iter().copied().filter(is_marker).collect();
+        for marker in markers {
+            world.despawn(marker);
         }
-    }
+    });
 }
 
 /// Adds a `Transform` and a `Visibility` to each [`GridMarker`] that has no `Transform` and is a
