@@ -2,7 +2,7 @@
 
 #![cfg(test)]
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::f32::consts::PI;
 
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
@@ -262,7 +262,6 @@ fn a_flood_fill_stops_at_the_walls() {
                 *cell = 'o';
                 changes += 1;
             },
-            None,
         );
         let filled = data.iter_with_index().filter(|&(_, &cell)| cell == 'o');
         let filled: HashSet<usize> = filled.map(|(index, _)| index.get()).collect();
@@ -539,15 +538,13 @@ fn an_index_outside_the_grid_panics() {
 #[test]
 fn a_flood_fill_that_starts_outside_the_grid_changes_nothing() {
     let mut data = RegularGrid::new_cartesian_2d(2, 2).new_grid_data(0);
-    let mut queue = VecDeque::from([CellPosition::new_xy(0, 0)]);
-    data.flood_fill(
-        (2, 0),
-        |&cell| cell == 0,
-        |cell| *cell = 1,
-        Some(&mut queue),
-    );
+    data.flood_fill((2, 0), |&cell| cell == 0, |cell| *cell = 1);
+    data.flood_fill(CellIndex::new(4), |&cell| cell == 0, |cell| *cell = 1);
     assert_eq!(data.as_slice(), [0; 4]);
-    assert!(queue.is_empty());
+
+    let mut empty = RegularGrid::new_cartesian_2d(0, 2).new_grid_data(0);
+    empty.flood_fill((0, 0), |&cell| cell == 0, |cell| *cell = 1);
+    assert!(empty.as_slice().is_empty());
 }
 
 #[cfg(feature = "serde")]

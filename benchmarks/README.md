@@ -1,6 +1,6 @@
 # Benchmarks
 
-These benchmarks measure the areas, the lines of sight and the paths of `ghx_grid`, with [criterion](https://crates.io/crates/criterion). They run on square and hex grids, in 2D and in 3D. This crate is not published.
+These benchmarks measure the areas, the lines of sight, the paths and the flood fill of `ghx_grid`, with [criterion](https://crates.io/crates/criterion). They run on square and hex grids, in 2D and in 3D. This crate is not published.
 
 ## Run the benchmarks
 
@@ -39,7 +39,8 @@ Some processors have fast and slow cores. If a result is up to twice as slow as 
 | `line_of_sight` | A line of sight to a cell 20 columns and 10 rows away, on a grid without obstacles | 0.4 µs | 0.4 µs | 0.4 µs | 0.4 µs |
 | `astar` | A path to the same cell, around the obstacles | 6.1 µs | 7.3 µs | 9.7 µs | 12 µs |
 | `reachable` | The cells that are up to 10 steps away | 18 µs | 34 µs | 138 µs | 265 µs |
+| `flood_fill` | Every free cell that is connected to the actor, without the walls on the edges | 24 µs | 55 µs | 265 µs | 388 µs |
 
 The ball contains 441 cells on the square 2D grid, 331 on the hex 2D grid, 9261 on the square 3D grid and 6951 on the hex 3D grid. The ball in sight does not touch the body, so `touches_in_sight` checks every cell of the body that is in the ball: 3 cells on the square grids and 1 on the hex grids.
 
-These are the medians on the fast cores of an i7-14700KF, measured on 2026-12-29 with ghx_grid 0.11.0. Criterion does not print the medians. It writes them to `target/criterion/<benchmark>/<grid>/new/estimates.json`.
+These are the medians on the fast cores of an i7-14700KF, measured on 2026-12-29 with ghx_grid 0.11.0, or 0.12.0 for `flood_fill`. Criterion does not print the medians. It writes them to `target/criterion/<benchmark>/<grid>/new/estimates.json`.

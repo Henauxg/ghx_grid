@@ -1,10 +1,12 @@
-//! Measures areas, lines of sight and paths on each kind of grid.
+//! Measures areas, lines of sight, paths and the flood fill on each kind of grid.
 
 use std::hint;
 use std::time::Duration;
 
 use criterion::measurement::WallTime;
-use criterion::{criterion_group, criterion_main, BenchmarkGroup, BenchmarkId, Criterion};
+use criterion::{
+    criterion_group, criterion_main, BatchSize, BenchmarkGroup, BenchmarkId, Criterion,
+};
 use ghx_grid::area::{Area, Spread};
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::edge_data::EdgeData;
@@ -263,6 +265,24 @@ impl Measure for ReachCells {
     }
 }
 
+/// Fills every free cell that is connected to the actor, on a new copy of the map each time. The
+/// walls on the edges do not stop it.
+struct FillCells;
+
+impl Measure for FillCells {
+    fn run<C: CoordinateSystem>(&self, group: &mut BenchmarkGroup<'_, WallTime>, map: &Map<C>) {
+        group.bench_function(BenchmarkId::from_parameter(map.name), |bencher| {
+            bencher.iter_batched_ref(
+                || map.is_solid.clone(),
+                |data| {
+                    data.flood_fill(map.actor, |is_solid| !is_solid, |is_solid| *is_solid = true)
+                },
+                BatchSize::LargeInput,
+            );
+        });
+    }
+}
+
 fn areas(criterion: &mut Criterion) {
     let spreads = [
         ("area_through_obstacles", Spread::ThroughObstacles),
@@ -280,6 +300,7 @@ fn areas(criterion: &mut Criterion) {
 fn paths(criterion: &mut Criterion) {
     on_each_kind_of_grid(criterion, "astar", &FindPath);
     on_each_kind_of_grid(criterion, "reachable", &ReachCells);
+    on_each_kind_of_grid(criterion, "flood_fill", &FillCells);
 }
 
 /// The default times would make all these benchmarks take several minutes.

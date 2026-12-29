@@ -1,6 +1,7 @@
 //! Grids that are a box of cells.
 
 use std::error::Error;
+use std::ops::Range;
 use std::{fmt, iter};
 
 #[cfg(feature = "bevy")]
@@ -536,6 +537,38 @@ impl<C: CoordinateSystem> RegularGrid<C> {
             dy: way(from.y, to.y),
             dz: way(from.z, to.z),
         })
+    }
+
+    /// Returns where some columns of the row of `cell` are in the buffer.
+    #[inline]
+    pub(crate) fn columns(&self, cell: CellPosition, columns: Range<u32>) -> Range<usize> {
+        let first = self
+            .index_from_pos_unchecked(CellPosition { x: 0, ..cell })
+            .get();
+        first + columns.start as usize..first + columns.end as usize
+    }
+
+    /// Returns the neighbours in `direction` of some columns of the row of `cell`: a cell of
+    /// their row, and their columns. It leaves out those that are around the edge of a row that
+    /// loops.
+    ///
+    /// Returns `None` if they are outside the grid, or if `direction` follows the row.
+    #[inline]
+    pub(crate) fn cells_beside(
+        &self,
+        cell: CellPosition,
+        columns: Range<u32>,
+        direction: C::Direction,
+    ) -> Option<(CellPosition, Range<u32>)> {
+        let GridDelta { dx, dy, dz } = self.coord_system.delta(cell, direction, 1);
+        if dy == 0 && dz == 0 {
+            return None;
+        }
+        let y = move_on_axis(cell.y, dy, self.size_y, self.looping_y)?;
+        let z = move_on_axis(cell.z, dz, self.size_z, self.looping_z)?;
+        let start = columns.start.saturating_add_signed(dx);
+        let end = columns.end.saturating_add_signed(dx).min(self.size_x);
+        Some((CellPosition { x: cell.x, y, z }, start..end))
     }
 
     /// Adds the cells of a box around `centre` that `is_kept` accepts to `cells`, in the order of

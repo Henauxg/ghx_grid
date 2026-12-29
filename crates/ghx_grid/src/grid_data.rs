@@ -1,9 +1,8 @@
 //! A value for each cell of a grid.
 
-use std::collections::VecDeque;
 use std::error::Error;
 use std::marker::PhantomData;
-use std::ops::{Index, IndexMut};
+use std::ops::{Index, IndexMut, Range};
 use std::slice::{Iter, IterMut};
 use std::{fmt, iter};
 
@@ -16,8 +15,6 @@ use bevy::reflect::Reflect;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::cartesian::coordinates::Cartesian2D;
-use crate::cartesian::direction::CartesianDirection;
 use crate::coordinate_system::CoordinateSystem;
 use crate::grid::{CellIndex, CellRef, Grid};
 use crate::position::CellPosition;
@@ -357,69 +354,101 @@ impl<C: CoordinateSystem, D: Clone> GridData<C, D, RegularGrid<C>> {
     }
 }
 
-impl<D> GridData<Cartesian2D, D, RegularGrid<Cartesian2D>> {
+impl<C: CoordinateSystem, D> GridData<C, D, RegularGrid<C>> {
     /// Applies `action` to `from` and to every cell connected to it for which `condition` is true.
     /// It does nothing if `condition` is false for `from`, or if `from` is outside the grid.
     ///
-    /// Cells are connected through their 4 directions, also across the edge of an axis that loops.
+    /// Cells are connected through the [directions](CoordinateSystem::directions) of the grid, also
+    /// across the edge of an axis that loops.
     ///
-    /// After `action`, `condition` must be false for the cell. Otherwise, the fill never ends.
-    ///
-    /// The fill clears `pre_allocated_queue` and uses it instead of allocating its own.
-    pub fn flood_fill(
+    /// After `action`, `condition` must be false for the cell. Otherwise, the fill never ends. The
+    /// fill calls `action` once for a cell, but it can call `condition` several times.
+    pub fn flood_fill<R: CellRef<C, RegularGrid<C>>>(
         &mut self,
-        from: impl Into<CellPosition>,
+        from: R,
         mut condition: impl FnMut(&D) -> bool,
         mut action: impl FnMut(&mut D),
-        pre_allocated_queue: Option<&mut VecDeque<CellPosition>>,
     ) {
-        let mut own_queue = VecDeque::new();
-        let queue = pre_allocated_queue.unwrap_or(&mut own_queue);
-        queue.clear();
-
-        let mut try_fill = |cell: &mut D| {
-            let is_matching = condition(cell);
-            if is_matching {
-                action(cell);
+        // The cells of a row follow each other in the buffer, so it is faster to fill a part of a
+        // row at a time. Each seed is a cell of such a part.
+        let mut seeds = Vec::from_iter(from.to_pos(&self.grid));
+        while let Some(seed) = seeds.pop() {
+            let filled = self.fill_row(seed, &mut condition, &mut action);
+            if filled.is_empty() {
+                continue;
             }
-            is_matching
-        };
-
-        // Each cell is filled before it is queued, so that no cell is queued twice. The cells of a
-        // row are not queued:
-        // https://en.wikipedia.org/wiki/Flood_fill#Further_potential_optimizations
-        let from: CellPosition = from.into();
-        if self.get_mut(from).is_some_and(&mut try_fill) {
-            queue.push_back(from);
-        }
-        while let Some(start) = queue.pop_front() {
-            self.fill_above_and_below(start, queue, &mut try_fill);
-            for direction in [CartesianDirection::XBackward, CartesianDirection::XForward] {
-                let mut pos = start;
-                while let Some(next) = self.grid.step(pos, direction) {
-                    if !self.get_mut(next).is_some_and(&mut try_fill) {
-                        break;
+            let is_at_edge = filled.start == 0 || filled.end == self.grid.size_x();
+            for &direction in self.grid.coord_system().directions() {
+                if is_at_edge && self.grid.is_looping_x() {
+                    // From the ends of the part, a step can go around the edge.
+                    for x in [filled.start, filled.end - 1] {
+                        seeds.extend(self.grid.step(CellPosition { x, ..seed }, direction));
                     }
-                    self.fill_above_and_below(next, queue, &mut try_fill);
-                    pos = next;
+                }
+                let beside = self.grid.cells_beside(seed, filled.clone(), direction);
+                if let Some((cell, columns)) = beside {
+                    self.add_seeds(cell, columns, &mut condition, &mut seeds);
                 }
             }
         }
     }
 
-    fn fill_above_and_below(
+    /// Fills `seed` and the cells on each side of it in its row, up to the first ones that do not
+    /// match. Returns the columns of the filled cells.
+    fn fill_row(
         &mut self,
-        pos: CellPosition,
-        queue: &mut VecDeque<CellPosition>,
-        try_fill: &mut impl FnMut(&mut D) -> bool,
+        seed: CellPosition,
+        condition: &mut impl FnMut(&D) -> bool,
+        action: &mut impl FnMut(&mut D),
+    ) -> Range<u32> {
+        let row = self.grid.columns(seed, 0..self.grid.size_x());
+        let row = self.data.get_mut(row).unwrap_or_default();
+        let Some((before, after)) = row.split_at_mut_checked(seed.x as usize) else {
+            return 0..0;
+        };
+        let count_after = fill_matching(after.iter_mut(), condition, action);
+        if count_after == 0 {
+            return 0..0;
+        }
+        let count_before = fill_matching(before.iter_mut().rev(), condition, action);
+        seed.x - count_before..seed.x + count_after
+    }
+
+    /// Adds a seed for each group of matching cells that follow each other, among some columns of
+    /// the row of `cell`.
+    fn add_seeds(
+        &self,
+        cell: CellPosition,
+        columns: Range<u32>,
+        condition: &mut impl FnMut(&D) -> bool,
+        seeds: &mut Vec<CellPosition>,
     ) {
-        for direction in [CartesianDirection::YForward, CartesianDirection::YBackward] {
-            let Some(next) = self.grid.step(pos, direction) else {
-                continue;
-            };
-            if self.get_mut(next).is_some_and(&mut *try_fill) {
-                queue.push_back(next);
+        let values = self.data.get(self.grid.columns(cell, columns.clone()));
+        let mut was_matching = false;
+        for (x, value) in columns.zip(values.unwrap_or_default()) {
+            let is_matching = condition(value);
+            if is_matching && !was_matching {
+                seeds.push(CellPosition { x, ..cell });
             }
+            was_matching = is_matching;
         }
     }
+}
+
+/// Applies `action` to the first cells, up to the first one for which `condition` is false. Returns
+/// their number.
+fn fill_matching<'a, D: 'a>(
+    cells: impl Iterator<Item = &'a mut D>,
+    condition: &mut impl FnMut(&D) -> bool,
+    action: &mut impl FnMut(&mut D),
+) -> u32 {
+    let mut count = 0;
+    for cell in cells {
+        if !condition(cell) {
+            break;
+        }
+        action(cell);
+        count += 1;
+    }
+    count
 }

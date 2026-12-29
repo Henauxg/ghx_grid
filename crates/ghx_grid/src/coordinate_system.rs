@@ -10,6 +10,13 @@ use crate::rotation::Rotation;
 ///
 /// Only [`check_looping`](Self::check_looping) depends on the size of a grid.
 /// [`RegularGrid`] adds the edges and the axes that loop.
+///
+/// An implementation must follow these rules, because
+/// [`GridData::flood_fill`](crate::grid_data::GridData::flood_fill) relies on them:
+///
+/// - The next and the previous cell on the X axis are neighbours.
+/// - A step in any direction changes `x` by 1 at most.
+/// - [`delta`](Self::delta) does not depend on the column `x` of the cell.
 pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// The directions of this system.
     type Direction: GridDirection;
@@ -44,8 +51,9 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
 
     /// Returns the change in position when moving `units` cells in `direction` from `from`.
     ///
-    /// In some systems, it depends on `from`. `i32::MIN` has no opposite, so a move by `i32::MIN`
-    /// units can end one cell too early.
+    /// In some systems, it depends on the row of `from`, but never on its column `x`.
+    ///
+    /// `i32::MIN` has no opposite, so a move by `i32::MIN` units can end one cell too early.
     #[must_use]
     fn delta(&self, from: CellPosition, direction: Self::Direction, units: i32) -> GridDelta;
 

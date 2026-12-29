@@ -15,6 +15,10 @@ This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosit
   - Create an index with `CellIndex::new(4)`, and get its number with `index.get()`. Most code does not need this, because the methods of the grid take and return `CellIndex`
   - Replace `data.iter().enumerate()` with `data.iter_with_index()`. With `data.iter_mut().enumerate()`, convert the number with `CellIndex::new`
   - Read a `Vec` of your own with `values[index.get()]`, or use a `GridData` instead
+- `GridData::flood_fill` works on square and hex grids, in 2D and 3D, instead of only on 2D square grids. To update, remove the argument `pre_allocated_queue`. Other changes:
+  - It starts from any `CellRef`, such as an index
+  - It can call `condition` several times for the same cell
+  - It is faster in open areas. On a square grid of 100 x 100 cells, it is 5 times as fast without walls, 2 times as fast with a wall on 1 cell in 16, and as fast as before with a wall on 1 cell in 3
 - `RegularGrid::indexes` and `GridData::indexes` return an iterator instead of a `Range`. If you need a range of numbers, use `0..grid.cell_count()`. Replace `grid.indexes().contains(&index)` with `index.get() < grid.cell_count()`
 - `CellIndex` has no `Default`, because the index 0 is a real cell. In a type that derives `Default`, use an `Option<CellIndex>`
 - `DirectionIndex` is a type of its own instead of another name for `usize`. Directions no longer convert into a number or an index with `from` or `into`. To update:

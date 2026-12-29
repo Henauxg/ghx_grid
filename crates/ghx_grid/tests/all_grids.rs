@@ -2,7 +2,7 @@
 
 #![cfg(test)]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
@@ -183,4 +183,66 @@ fn a_full_turn_changes_nothing() {
     check(Cartesian3D);
     check(Hex2D);
     check(Hex3D);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cell {
+    Free,
+    Wall,
+    Filled,
+}
+
+#[test]
+fn a_flood_fill_changes_every_connected_cell_once() {
+    fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
+        // From open space to separate rooms: this many cells in 8 are walls.
+        for walls_count in 0..8 {
+            let data = GridData::from_fn(grid.clone(), |index| {
+                // It looks random, and is always the same for a cell.
+                let number = (index.get() as u32 + 1).wrapping_mul(0x9e37_79b1);
+                let number = (number ^ (number >> 15)).wrapping_mul(0x85eb_ca6b) >> 16;
+                if number % 8 < walls_count {
+                    Cell::Wall
+                } else {
+                    Cell::Free
+                }
+            });
+            for start in grid.indexes() {
+                let expected = connected_to(&data, start);
+                let mut filled = data.clone();
+                let mut changes = 0;
+                filled.flood_fill(
+                    start,
+                    |&cell| cell == Cell::Free,
+                    |cell| {
+                        *cell = Cell::Filled;
+                        changes += 1;
+                    },
+                );
+                let cells = filled
+                    .iter_with_index()
+                    .filter(|&(_, &cell)| cell == Cell::Filled);
+                let cells: Vec<CellIndex> = cells.map(|(index, _)| index).collect();
+                assert_eq!(cells, expected, "from {start}, {grid}");
+                assert_eq!(changes, expected.len(), "from {start}, {grid}");
+            }
+        }
+    }
+    on_every_grid!(check);
+}
+
+/// Returns the free cells that are connected to `start`, by visiting the neighbours of each one.
+fn connected_to<C: CoordinateSystem>(
+    data: &GridData<C, Cell, RegularGrid<C>>,
+    start: CellIndex,
+) -> Vec<CellIndex> {
+    let is_free = |index: &CellIndex| data[*index] == Cell::Free;
+    let mut connected = BTreeSet::new();
+    let mut cells = Vec::from_iter(Some(start).filter(is_free));
+    while let Some(cell) = cells.pop() {
+        if connected.insert(cell) {
+            cells.extend(data.grid().neighbours(cell).filter(is_free));
+        }
+    }
+    connected.into_iter().collect()
 }
