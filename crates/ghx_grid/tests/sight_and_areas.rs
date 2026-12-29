@@ -109,7 +109,7 @@ fn next_random(seed: &mut u64) -> u64 {
 
 /// A map with pillars and walls.
 struct Dungeon<C: CoordinateSystem> {
-    is_pillar: GridData<C, bool, RegularGrid<C>>,
+    is_pillar: GridData<C, bool>,
     is_wall: EdgeData<C, bool>,
 }
 
@@ -632,7 +632,7 @@ fn an_area_goes_around_a_corner_but_not_through_a_closed_room() {
 
 /// A map that counts how often an area asks about one of its cells.
 struct CountingMap {
-    cells: GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>,
+    cells: GridData<Cartesian2D, bool>,
     questions: Cell<usize>,
 }
 

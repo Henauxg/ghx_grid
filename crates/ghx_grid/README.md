@@ -65,7 +65,7 @@ assert!(grid.place(CellPosition::new_xy(7, 2), &ogre, rotation).is_none());
 - `sight` finds the cells on a straight line, and says whether something blocks this line.
 - `area` describes explosions, auras, cones and lines. They can start at a cell, at a corner or from a large body, and stop at obstacles.
 - `edge_data` stores a value for each edge between two cells, such as a wall or a door.
-- `obstacles` has the trait `Obstacles`, which says what blocks movement or sight on your map. `GridData<_, bool, _>` and `EdgeData<_, bool>` already implement it. A `RegularGrid` also implements it, and nothing blocks there.
+- `obstacles` has the trait `Obstacles`, which says what blocks movement or sight on your map. `GridData<_, bool>` and `EdgeData<_, bool>` already implement it. A `RegularGrid` also implements it, and nothing blocks there.
 
 ```rust
 use ghx_grid::area::{Area, Spread};

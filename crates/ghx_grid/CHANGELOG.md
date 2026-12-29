@@ -28,6 +28,7 @@ This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosit
   - `DirectionIndex` has no `Default`, and does not support `serde` or `Reflect`. Store the direction itself, or its number
 - `{:?}` prints the index of a cell as `CellIndex(4)` instead of `4`, and the index of a direction as `DirectionIndex(4)`. `{}` still prints `4`
 - `serde` still writes the index of a cell as a number, and so does Bevy's reflection if the feature `serde` is on, as it is by default
+- The type of the grid in `GridData` is `RegularGrid` by default: `GridData<Cartesian2D, bool>` is the same type as `GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>`. Code that names the grid still compiles
 
 ### Fixed
 

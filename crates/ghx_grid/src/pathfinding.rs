@@ -13,7 +13,7 @@
 //! use ghx_grid::regular_grid::RegularGrid;
 //!
 //! struct Walker<'map> {
-//!     is_wall: &'map GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>,
+//!     is_wall: &'map GridData<Cartesian2D, bool>,
 //! }
 //!
 //! impl Movement for Walker<'_> {

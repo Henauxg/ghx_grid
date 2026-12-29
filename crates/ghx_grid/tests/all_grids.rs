@@ -90,7 +90,7 @@ fn a_step_back_returns_to_the_start() {
 fn steps_from<C: CoordinateSystem>(
     grid: &RegularGrid<C>,
     start: CellIndex,
-) -> GridData<C, Option<u32>, RegularGrid<C>> {
+) -> GridData<C, Option<u32>> {
     let mut steps = grid.new_grid_data(None);
     steps[start] = Some(0);
     let mut queue = VecDeque::from([(start, 0)]);
@@ -232,10 +232,7 @@ fn a_flood_fill_changes_every_connected_cell_once() {
 }
 
 /// Returns the free cells that are connected to `start`, by visiting the neighbours of each one.
-fn connected_to<C: CoordinateSystem>(
-    data: &GridData<C, Cell, RegularGrid<C>>,
-    start: CellIndex,
-) -> Vec<CellIndex> {
+fn connected_to<C: CoordinateSystem>(data: &GridData<C, Cell>, start: CellIndex) -> Vec<CellIndex> {
     let is_free = |index: &CellIndex| data[*index] == Cell::Free;
     let mut connected = BTreeSet::new();
     let mut cells = Vec::from_iter(Some(start).filter(is_free));

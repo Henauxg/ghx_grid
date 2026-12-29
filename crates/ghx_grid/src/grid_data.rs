@@ -26,6 +26,10 @@ use crate::regular_grid::RegularGrid;
 /// panics there, as a `Vec` does. Use it for the indices that come from the grid, such as those of
 /// [`RegularGrid::neighbours`].
 ///
+/// The type of the grid is [`RegularGrid`] if you leave it out, so `GridData<Hex2D, bool>` has a
+/// `bool` for each cell of a 2D hex grid. To use a grid type of your own, which must implement
+/// [`Grid`], name it as the third parameter.
+///
 /// There is one value for each cell. Reading data with `serde` checks this, but changing it through
 /// Bevy's reflection does not.
 ///
@@ -54,7 +58,7 @@ use crate::regular_grid::RegularGrid;
         bound(deserialize = "G: Deserialize<'de>, D: Deserialize<'de>")
     )
 )]
-pub struct GridData<C, D, G>
+pub struct GridData<C, D, G = RegularGrid<C>>
 where
     C: CoordinateSystem,
     G: Grid<C>,
@@ -292,7 +296,7 @@ impl<C: CoordinateSystem, D, G: Grid<C>> IndexMut<CellIndex> for GridData<C, D, 
     }
 }
 
-impl<C: CoordinateSystem, D> GridData<C, D, RegularGrid<C>> {
+impl<C: CoordinateSystem, D> GridData<C, D> {
     /// Returns the value of the next cell in `direction`, or `None` outside the grid.
     #[must_use]
     pub fn get_next_in_direction(&self, from: CellPosition, direction: C::Direction) -> Option<&D> {
@@ -301,7 +305,7 @@ impl<C: CoordinateSystem, D> GridData<C, D, RegularGrid<C>> {
 }
 
 /// These methods set nothing outside the grid.
-impl<C: CoordinateSystem, D: Clone> GridData<C, D, RegularGrid<C>> {
+impl<C: CoordinateSystem, D: Clone> GridData<C, D> {
     /// Sets the value of every cell at this `x`.
     pub fn set_all_x(&mut self, x: u32, value: D) {
         let (size_y, size_z) = (self.grid.size_y(), self.grid.size_z());
@@ -354,7 +358,7 @@ impl<C: CoordinateSystem, D: Clone> GridData<C, D, RegularGrid<C>> {
     }
 }
 
-impl<C: CoordinateSystem, D> GridData<C, D, RegularGrid<C>> {
+impl<C: CoordinateSystem, D> GridData<C, D> {
     /// Applies `action` to `from` and to every cell connected to it for which `condition` is true.
     /// It does nothing if `condition` is false for `from`, or if `from` is outside the grid.
     ///

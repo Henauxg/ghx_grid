@@ -35,7 +35,7 @@ use crate::regular_grid::RegularGrid;
 /// }
 ///
 /// struct SightMap {
-///     is_pillar: GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>,
+///     is_pillar: GridData<Cartesian2D, bool>,
 ///     walls: EdgeData<Cartesian2D, Wall>,
 /// }
 ///
@@ -106,7 +106,7 @@ impl<C: CoordinateSystem> Obstacles for RegularGrid<C> {
     }
 }
 
-impl<C: CoordinateSystem> Obstacles for GridData<C, bool, RegularGrid<C>> {
+impl<C: CoordinateSystem> Obstacles for GridData<C, bool> {
     type System = C;
 
     fn grid(&self) -> &RegularGrid<C> {

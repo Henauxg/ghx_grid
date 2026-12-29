@@ -27,7 +27,7 @@ const HEAD: char = 'O';
 const REAR: char = 'o';
 
 struct Horse {
-    is_wall: GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>,
+    is_wall: GridData<Cartesian2D, bool>,
     /// The anchor is the rear of the horse.
     body: CellShape<Cartesian2D>,
 }

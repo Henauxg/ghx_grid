@@ -215,7 +215,7 @@ fn opposite_directions_come_in_pairs() {
 
 #[test]
 fn a_value_is_set_on_a_plane_or_a_line() {
-    type Flags = GridData<Cartesian3D, bool, RegularGrid<Cartesian3D>>;
+    type Flags = GridData<Cartesian3D, bool>;
 
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5);
     let all: Vec<CellPosition> = grid.positions().collect();
@@ -554,15 +554,12 @@ fn data_is_read_back_from_json() {
     let mut data = grid.new_grid_data(CartesianDirection::XForward);
     data[CellIndex::new(3)] = CartesianDirection::YBackward;
     let json = serde_json::to_string(&data).unwrap();
-    let read: GridData<Cartesian2D, CartesianDirection, RegularGrid<Cartesian2D>> =
-        serde_json::from_str(&json).unwrap();
+    let read: GridData<Cartesian2D, CartesianDirection> = serde_json::from_str(&json).unwrap();
     assert_eq!(read, data);
 
     let short = json.replacen(r#""XForward","#, "", 1);
     assert_ne!(short, json);
-    let error = serde_json::from_str::<
-        GridData<Cartesian2D, CartesianDirection, RegularGrid<Cartesian2D>>,
-    >(&short);
+    let error = serde_json::from_str::<GridData<Cartesian2D, CartesianDirection>>(&short);
     let message = error.unwrap_err().to_string();
     assert_eq!(message, "the grid has 4 cells, but there are 3 values");
 
@@ -602,7 +599,7 @@ impl<'de> serde::Deserializer<'de> for StructName {
 #[cfg(feature = "serde")]
 #[test]
 fn data_is_read_with_the_name_it_is_written_with() {
-    type Data = GridData<Cartesian2D, u8, RegularGrid<Cartesian2D>>;
+    type Data = GridData<Cartesian2D, u8>;
     let error = <Data as serde::Deserialize>::deserialize(StructName).unwrap_err();
     assert_eq!(error.to_string(), "GridData");
     type Grid = RegularGrid<Cartesian2D>;

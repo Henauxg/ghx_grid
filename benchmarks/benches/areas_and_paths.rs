@@ -36,7 +36,7 @@ struct Map<C: CoordinateSystem> {
     name: &'static str,
     /// The cell of the actor, in the middle of the map.
     actor: CellPosition,
-    is_solid: GridData<C, bool, RegularGrid<C>>,
+    is_solid: GridData<C, bool>,
     is_wall: EdgeData<C, bool>,
 }
 

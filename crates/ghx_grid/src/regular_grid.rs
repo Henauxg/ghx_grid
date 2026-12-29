@@ -610,7 +610,7 @@ impl<C: CoordinateSystem> RegularGrid<C> {
     ///
     /// Panics if the values take more than `isize::MAX` bytes, as a `Vec` does.
     #[must_use]
-    pub fn default_grid_data<D: Default + Clone>(&self) -> GridData<C, D, Self> {
+    pub fn default_grid_data<D: Default + Clone>(&self) -> GridData<C, D> {
         self.new_grid_data(D::default())
     }
 
@@ -620,7 +620,7 @@ impl<C: CoordinateSystem> RegularGrid<C> {
     ///
     /// Panics if the values take more than `isize::MAX` bytes, as a `Vec` does.
     #[must_use]
-    pub fn new_grid_data<D: Clone>(&self, value: D) -> GridData<C, D, Self> {
+    pub fn new_grid_data<D: Clone>(&self, value: D) -> GridData<C, D> {
         GridData::from_fn(self.clone(), |_| value.clone())
     }
 }

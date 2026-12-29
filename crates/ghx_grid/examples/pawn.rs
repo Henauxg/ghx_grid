@@ -24,10 +24,8 @@ const HEIGHTS: [&str; 5] = [
 const LAYERS: u32 = 8;
 const MAX_FALL: usize = 2;
 
-type Grid = RegularGrid<Cartesian3D>;
-
 struct Pawn {
-    is_solid: GridData<Cartesian3D, bool, Grid>,
+    is_solid: GridData<Cartesian3D, bool>,
 }
 
 impl Pawn {

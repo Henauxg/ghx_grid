@@ -84,7 +84,7 @@ fn main() {
 }
 
 /// Whether there is a wall on each cell. It is a component of the grid.
-type Walls<C> = GridData<C, bool, RegularGrid<C>>;
+type Walls<C> = GridData<C, bool>;
 
 /// The cell of the actor.
 #[derive(Component, PartialEq)]

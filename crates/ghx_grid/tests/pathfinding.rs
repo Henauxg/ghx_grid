@@ -17,8 +17,6 @@ use ghx_grid::pathfinding::{self, Movement, Path};
 use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
-type Map<C, T> = GridData<C, T, RegularGrid<C>>;
-
 /// Returns the next number of a sequence that looks random (SplitMix64).
 fn next_random(seed: &mut u64) -> u64 {
     *seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -31,7 +29,7 @@ fn next_random(seed: &mut u64) -> u64 {
 /// An actor that takes one cell. The map contains the cost to enter each cell, or `None` for a
 /// wall.
 struct Walker<C: CoordinateSystem> {
-    costs: Map<C, Option<u32>>,
+    costs: GridData<C, Option<u32>>,
 }
 
 impl<C: CoordinateSystem> Walker<C> {
@@ -47,7 +45,7 @@ impl<C: CoordinateSystem> Walker<C> {
 
     /// Finds the cost from `from` to each cell with the Bellman-Ford algorithm: it tries the moves
     /// from every cell until no cost changes.
-    fn all_costs(&self, from: CellIndex) -> Map<C, Option<u32>> {
+    fn all_costs(&self, from: CellIndex) -> GridData<C, Option<u32>> {
         let mut found = self.costs.grid().new_grid_data(None);
         found[from] = Some(0);
         let mut has_changed = true;
@@ -168,7 +166,7 @@ fn every_search_finds_the_cheapest_paths_on_random_maps() {
 }
 
 /// Reads a map where `#` is a wall. The first line is the row with the highest `y`.
-fn walls<const N: usize>(rows: [&str; N]) -> Map<Cartesian2D, bool> {
+fn walls<const N: usize>(rows: [&str; N]) -> GridData<Cartesian2D, bool> {
     let grid = RegularGrid::new_cartesian_2d(rows[0].len() as u32, N as u32);
     let cells = rows.iter().rev().flat_map(|row| row.chars());
     GridData::try_new(grid, cells.map(|cell| cell == '#').collect()).unwrap()
@@ -176,12 +174,12 @@ fn walls<const N: usize>(rows: [&str; N]) -> Map<Cartesian2D, bool> {
 
 /// An actor of 2x2 cells.
 struct Ogre {
-    is_wall: Map<Cartesian2D, bool>,
+    is_wall: GridData<Cartesian2D, bool>,
     body: CellShape<Cartesian2D>,
 }
 
 impl Ogre {
-    fn new(is_wall: Map<Cartesian2D, bool>) -> Self {
+    fn new(is_wall: GridData<Cartesian2D, bool>) -> Self {
         Self {
             is_wall,
             body: CellShape::rect(2, 2),
@@ -233,7 +231,7 @@ fn a_large_actor_needs_a_wide_corridor() {
 
 /// An actor of 2 cells: the anchor is its rear, and the other cell is its head.
 struct Horse {
-    is_wall: Map<Cartesian2D, bool>,
+    is_wall: GridData<Cartesian2D, bool>,
     body: CellShape<Cartesian2D>,
 }
 
@@ -344,12 +342,12 @@ fn a_horse_turns_before_it_enters_a_corridor() {
 /// An actor that stands in the empty cell above a solid block. It is 2 cells high, climbs one block
 /// and jumps down any height.
 struct Pawn {
-    is_solid: Map<Cartesian3D, bool>,
+    is_solid: GridData<Cartesian3D, bool>,
     body: CellShape<Cartesian3D>,
 }
 
 impl Pawn {
-    fn new(is_solid: Map<Cartesian3D, bool>) -> Self {
+    fn new(is_solid: GridData<Cartesian3D, bool>) -> Self {
         Self {
             is_solid,
             body: CellShape::cuboid(1, 2, 1),
@@ -417,7 +415,7 @@ impl Movement for Pawn {
 }
 
 /// Creates a map with one row of columns, from the number of solid blocks in each.
-fn terrain<const N: usize>(heights: [u32; N]) -> Map<Cartesian3D, bool> {
+fn terrain<const N: usize>(heights: [u32; N]) -> GridData<Cartesian3D, bool> {
     let grid = RegularGrid::new_cartesian_3d(N as u32, 6, 1);
     GridData::from_fn(grid.clone(), |index| {
         let pos = grid.pos_from_index(index).unwrap();
