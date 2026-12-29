@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.11.0 (unreleased)
+## Version 0.11.0 (2026-12-29)
 
 - Updated to `ghx_grid` v0.11.0. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the renamed types, such as `CartesianGrid`, which is now `RegularGrid`.
 - The manifest gives the oldest supported version of Rust, 1.97.1. Bevy 0.20 needs it

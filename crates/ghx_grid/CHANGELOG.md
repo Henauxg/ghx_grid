@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.11.0 (unreleased)
+## Version 0.11.0 (2026-12-29)
 
 This version adds hex grids in 2D and 3D, shapes that cover several cells, pathfinding, line of sight and areas. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
 

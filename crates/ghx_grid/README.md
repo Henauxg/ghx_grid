@@ -9,6 +9,8 @@
 
 Structures and utilities to manipulate 2D and 3D grid data, on square and hex grids.
 
+The [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the changes of each version, and how to update from the previous one.
+
 ```rust
 use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::position::GridPosition;

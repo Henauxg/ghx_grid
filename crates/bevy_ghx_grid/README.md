@@ -2,7 +2,7 @@
 
 # Bevy Ghx Grid
 
-[![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://github.com/bevyengine/bevy/blob/main/docs/plugins_guidelines.md#main-branch-tracking)
+[![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://bevy.org/learn/quick-start/plugin-development/#main-branch-tracking)
 [![bevy_ghx_grid on crates.io](https://img.shields.io/crates/v/bevy_ghx_grid)](https://crates.io/crates/bevy_ghx_grid)
 [![bevy_ghx_grid on docs.rs](https://docs.rs/bevy_ghx_grid/badge.svg)](https://docs.rs/bevy_ghx_grid)
 
@@ -70,6 +70,8 @@ let translation: Vec3 = view.layout().cell_centre(&grid, (3, 0, 5).into()).into(
 | 0.3               | 0.3          | 0.13     |
 | 0.2               | 0.2          | 0.13     |
 | 0.1               | 0.1          | 0.12     |
+
+The [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/bevy_ghx_grid/CHANGELOG.md) lists the changes of each version, and how to update from the previous one.
 
 ## License
 
