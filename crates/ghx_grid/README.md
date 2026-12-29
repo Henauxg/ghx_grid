@@ -26,7 +26,7 @@ assert_eq!(heights.get(corner), Some(&3));
 assert_eq!(heights.get((8, 0)), None);
 ```
 
-Moves, distances and data work in the same way on hex grids, which have their own directions and rotations. The cells have a pointy top, and the odd rows are shifted by half a cell to the right. `Side0` to `Side5` are the sides of a cell, counter-clockwise from the right:
+Moves, distances and data work in the same way on hex grids, which have their own directions and rotations. By default, the cells have a pointy top, the odd rows are shifted by half a cell to the right, and `Side0` to `Side5` are the sides of a cell, counter-clockwise from the right:
 
 ```rust
 use ghx_grid::hex::direction::HexDirection;
@@ -86,6 +86,23 @@ let in_sight = explosion.clone().with_spread(Spread::InSight);
 assert!(!in_sight.contains(&is_wall, (3, 0).into()));
 let around_corners = explosion.with_spread(Spread::AroundCorners);
 assert!(around_corners.contains(&is_wall, (3, 0).into()));
+```
+
+## Positions in the world
+
+`GridLayout` converts between the cells of a grid and points, for example to draw a cell or to find the one under the mouse. Hexes can have a pointy or a flat top:
+
+```rust
+use ghx_grid::hex::coordinates::Hex2D;
+use ghx_grid::layout::{GridLayout, HexTop};
+use ghx_grid::regular_grid::RegularGrid;
+
+let grid = RegularGrid::new_hex_2d(4, 6);
+// Neighbours are 32 pixels apart. Without a height, `cell_at` ignores the Z of a point.
+let layout = GridLayout::regular::<Hex2D>(32.0, 0.0, HexTop::Pointy);
+let [x, y, _] = layout.cell_centre(&grid, (2, 0).into());
+assert_eq!(x, 80.0);
+assert_eq!(layout.cell_at(&grid, [x + 10.0, y, 0.0]), Some((2, 0).into()));
 ```
 
 ## Pathfinding

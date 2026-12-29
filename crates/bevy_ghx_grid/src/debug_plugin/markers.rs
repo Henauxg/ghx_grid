@@ -10,14 +10,17 @@ use bevy::ecs::system::{Commands, Query};
 use bevy::ecs::world::Ref;
 use bevy::gizmos::config::GizmoConfigGroup;
 use bevy::gizmos::gizmos::Gizmos;
-use bevy::math::Vec2;
+use bevy::math::Vec3;
 use bevy::prelude::Visibility;
 use bevy::reflect::Reflect;
 use bevy::transform::components::{GlobalTransform, Transform};
+use ghx_grid::cartesian::coordinates::Cartesian2D;
+use ghx_grid::cell_geometry::Tiling;
+use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::position::GridPosition;
+use ghx_grid::regular_grid::RegularGrid;
 
-use super::translation::get_translation_from_grid_pos_3d;
-use super::view::{DebugGridView, DebugGridView2d, DebugGridView3d};
+use super::view::{self, DebugGridView, DebugGridView2d, DebugGridView3d};
 
 /// A message that removes markers.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,15 +102,15 @@ pub fn despawn_debug_markers(
 }
 
 /// Adds a `Transform` and a `Visibility` to each [`GridMarker`] that has no `Transform` and is a
-/// child of an entity with a [`DebugGridView`].
-pub fn insert_transform_on_new_markers(
+/// child of an entity with a [`DebugGridView`] and a [`RegularGrid`].
+pub fn insert_transform_on_new_markers<C: CoordinateSystem>(
     mut commands: Commands,
-    debug_grid_views: Query<&DebugGridView>,
+    debug_grids: Query<(&DebugGridView, &RegularGrid<C>)>,
     mut new_markers: Query<(&ChildOf, Entity, &GridMarker), Without<Transform>>,
 ) {
     for (grid_entity, marker_entity, marker) in &mut new_markers {
-        if let Ok(view) = debug_grid_views.get(grid_entity.parent()) {
-            let marker_translation = get_translation_from_grid_pos_3d(&marker.pos, &view.cell_size);
+        if let Ok((view, grid)) = debug_grids.get(grid_entity.parent()) {
+            let marker_translation: Vec3 = view.layout().cell_centre(grid, marker.pos).into();
             commands.entity(marker_entity).try_insert((
                 Transform::from_translation(marker_translation),
                 Visibility::default(),
@@ -117,21 +120,23 @@ pub fn insert_transform_on_new_markers(
 }
 
 /// Moves each marker to its cell when it is spawned, when its [`GridMarker`] or the
-/// [`DebugGridView`] of its grid changes, or when it becomes a child of another grid.
+/// [`RegularGrid`] or the [`DebugGridView`] of its parent changes, or when it becomes a child of
+/// another grid.
 ///
 /// Between these changes, it keeps a translation that you set yourself.
-pub fn update_marker_positions(
-    debug_grid_views: Query<Ref<DebugGridView>>,
+pub fn update_marker_positions<C: CoordinateSystem>(
+    debug_grids: Query<(Ref<DebugGridView>, Ref<RegularGrid<C>>)>,
     mut markers: Query<(Ref<ChildOf>, Ref<GridMarker>, &mut Transform)>,
 ) {
     use bevy::ecs::change_detection::DetectChanges;
 
     for (parent_grid, marker, mut transform) in &mut markers {
-        let Ok(view) = debug_grid_views.get(parent_grid.parent()) else {
+        let Ok((view, grid)) = debug_grids.get(parent_grid.parent()) else {
             continue;
         };
-        if marker.is_changed() || view.is_changed() || parent_grid.is_changed() {
-            let translation = get_translation_from_grid_pos_3d(&marker.pos, &view.cell_size);
+        let is_grid_changed = view.is_changed() || grid.is_changed() || parent_grid.is_changed();
+        if marker.is_changed() || is_grid_changed {
+            let translation: Vec3 = view.layout().cell_centre(&grid, marker.pos).into();
             // A write makes Bevy compute the global transform again.
             if transform.translation != translation {
                 transform.translation = translation;
@@ -140,46 +145,72 @@ pub fn update_marker_positions(
     }
 }
 
+/// How much larger than its cell a marker is, so that it is not on the lines of the grid.
+const MARKER_SCALE: f32 = 1.05;
+
 /// Draws the markers of the grids that have a [`DebugGridView3d`], for one frame.
-pub fn draw_debug_markers_3d(
+pub fn draw_debug_markers_3d<C: CoordinateSystem>(
     mut gizmos: Gizmos<MarkersGroup>,
-    debug_grid_views: Query<&DebugGridView, With<DebugGridView3d>>,
+    debug_grid_views: Query<&DebugGridView, (With<DebugGridView3d>, With<RegularGrid<C>>)>,
     markers: Query<(&ChildOf, &GlobalTransform, &GridMarker)>,
 ) {
     for (parent_grid, global_transform, marker) in markers.iter() {
-        if let Ok(view) = debug_grid_views.get(parent_grid.parent()) {
-            if !view.display_markers {
-                continue;
-            }
-            gizmos.cube(
-                // Scale a bit so that it is not on the grid outlines.
-                global_transform.mul_transform(Transform::from_scale(view.cell_size * 1.05)),
-                marker.color,
-            );
+        let Ok(view) = debug_grid_views.get(parent_grid.parent()) else {
+            continue;
+        };
+        if !view.display_markers {
+            continue;
         }
+        let [bottom, top] = marker_outlines::<C>(view, global_transform, MARKER_SCALE);
+        for (&bottom, &top) in bottom.iter().zip(&top) {
+            gizmos.line(bottom, top, marker.color);
+        }
+        gizmos.lineloop(bottom, marker.color);
+        gizmos.lineloop(top, marker.color);
     }
 }
 
 /// Draws the markers of the grids that have a [`DebugGridView2d`], for one frame.
-pub fn draw_debug_markers_2d(
+pub fn draw_debug_markers_2d<C: CoordinateSystem>(
     mut gizmos: Gizmos<MarkersGroup>,
-    debug_grid_views: Query<&DebugGridView, With<DebugGridView2d>>,
+    debug_grid_views: Query<&DebugGridView, (With<DebugGridView2d>, With<RegularGrid<C>>)>,
     markers: Query<(&ChildOf, &GlobalTransform, &GridMarker)>,
 ) {
     use bevy::math::Vec3Swizzles;
 
     for (parent_grid, global_transform, marker) in markers.iter() {
-        if let Ok(view) = debug_grid_views.get(parent_grid.parent()) {
-            if !view.display_markers {
-                continue;
-            }
-            // The corners of the cell, seen from its center. The lines of the grid are at the back
-            // of the cell. Scale a bit so that the marker is not on them.
-            let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, y)| {
-                let corner = (Vec2::new(x, y) * 1.05).extend(-0.5) * view.cell_size;
-                global_transform.transform_point(corner).xy()
-            });
-            gizmos.lineloop_2d(corners, marker.color);
+        let Ok(view) = debug_grid_views.get(parent_grid.parent()) else {
+            continue;
+        };
+        if !view.display_markers {
+            continue;
         }
+        // The back of the marker stays in the plane of the lines of the grid. This view shows a
+        // square grid along X and Y, also if its layers follow Y.
+        let [back, _front] = match C::default().tiling() {
+            Tiling::Square => marker_outlines::<Cartesian2D>(view, global_transform, 1.0),
+            Tiling::Hex => marker_outlines::<C>(view, global_transform, 1.0),
+        };
+        gizmos.lineloop_2d(back.into_iter().map(|corner| corner.xy()), marker.color);
     }
+}
+
+/// Returns the corners of a marker: those at the bottom, and those at the top. In 2D, they are
+/// those at the back and those at the front.
+fn marker_outlines<C: CoordinateSystem>(
+    view: &DebugGridView,
+    transform: &GlobalTransform,
+    height_scale: f32,
+) -> [Vec<Vec3>; 2] {
+    let half_height = view::layer_offset::<C>(&view.layout()) / 2.0 * height_scale;
+    let corners = view.layout().cell_corners::<C>();
+    let heights = [-half_height, half_height];
+    heights.map(|height| {
+        let corners = corners
+            .iter()
+            .map(|&corner| Vec3::from(corner) * MARKER_SCALE + height);
+        corners
+            .map(|corner| transform.transform_point(corner))
+            .collect()
+    })
 }

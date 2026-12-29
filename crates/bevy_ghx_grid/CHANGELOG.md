@@ -5,13 +5,25 @@
 - Updated to `ghx_grid` v0.11.0. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the renamed types, such as `CartesianGrid`, which is now `RegularGrid`.
 - The manifest gives the oldest supported version of Rust, 1.97.1. Bevy 0.20 needs it
 - Added the feature `pathfinding`, which turns on the feature of the same name in `ghx_grid`
-- Renamed `DebugGridView::node_size` to `cell_size`, and the `node_size` parameter of the `get_translation_from_grid_*` functions in the same way
+- The debug plugin also draws hex grids, with a pointy or a flat top: see `DebugGridView::hex_top`
+- Renamed `DebugGridView::node_size` to `cell_size`
+- Replaced the `get_translation_from_grid_*` functions with the type `GridLayout` of `ghx_grid`. `DebugGridView::layout` returns the one of a view:
+
+```rust
+// 0.10
+let translation = get_translation_from_grid_coords_3d(x, y, z, &view.node_size);
+
+// 0.11
+let translation = Vec3::from(view.layout().cell_centre(&grid, (x, y, z).into()));
+```
+
 - Fixed the markers, which were drawn twice in an app with one `GridDebugPlugin` for 2D grids and one for 3D grids
 - Fixed the outline of a marker on a grid that is turned or scaled, which could turn the wrong way or have the wrong size
 - Fixed the lines of a grid that is a child of another entity, which ignored the transform of its parents
-- Markers now move when `GridMarker::pos` or `DebugGridView::cell_size` changes, or when they become children of another grid. On a grid that has a `DebugGridView`, the plugin also sets the translation of a marker that you spawn with a `Transform`. It keeps the rotation and the scale.
+- Markers now move when `GridMarker::pos`, the `DebugGridView` or the `RegularGrid` changes, or when they become children of another grid. On a grid that has a `DebugGridView`, the plugin also sets the translation of a marker that you spawn with a `Transform`. It keeps the rotation and the scale.
 - The lines now use the gizmo settings of `GridViewGizmoGroup`, and the markers those of `MarkersGroup`. Settings of the default group no longer apply to them.
 - The lines are now drawn in `PostUpdate`, after the transforms are propagated, instead of in `Update`
+- The systems `insert_transform_on_new_markers`, `draw_debug_markers_3d` and `draw_debug_markers_2d` now take the coordinate system as a type parameter, such as `draw_debug_markers_3d::<Cartesian3D>`
 - Added `Clone`, `Copy` and `Debug` to the public types, and `PartialEq` to the components, the bundles and `MarkerDespawnEvent`
 - `GridMarker` is now `#[non_exhaustive]`: create it with `GridMarker::new` or `spawn_marker`
 - `DebugGridView::new` no longer takes `bool` parameters. It displays the grid and its markers:

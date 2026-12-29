@@ -16,6 +16,7 @@ This version adds hex grids in 2D and 3D, shapes that cover several cells, pathf
 - `sight::line` and `sight::has_line_of_sight`
 - `Area`: a ball, a ring, a cone, a line or a box, and their combinations. It can start at a cell, at a corner or from a body, and stop at obstacles
 - `EdgeData`, a value for each edge between two cells, such as a wall
+- `GridLayout`, which converts between cells and points of the world. Hexes can have a pointy or a flat top
 - The trait `Obstacles`, which says which cells and edges block something, and `obstacles::body_fits`
 - `IntoIterator` for `&GridData` and `&mut GridData`
 - `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`

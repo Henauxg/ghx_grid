@@ -12,11 +12,11 @@ Uses and exports [`ghx_grid`](https://github.com/Henauxg/ghx_grid/tree/main/crat
 
 ## Grid debug plugin
 
-`GridDebugPlugin` draws the square grids of `ghx_grid`, for debugging:
+`GridDebugPlugin` draws the square and hex grids of `ghx_grid`, for debugging:
   - the lines of a 2D or 3D grid
   - markers on some of its cells. `spawn_marker` adds a marker, and a `MarkerDespawnEvent` message removes markers.
 
-Add one plugin for each square coordinate system that you use, `Cartesian2D` or `Cartesian3D`, then add `DebugGridView3d` to the entity of the grid. With a `Camera2d`, add `DebugGridView2d` instead:
+Add one plugin for each coordinate system that you use, `Cartesian2D`, `Cartesian3D`, `Hex2D` or `Hex3D`, then add `DebugGridView3d` to the entity of the grid. With a `Camera2d`, add `DebugGridView2d` instead, which does not support `Hex3D`:
 
 ```rust
 app.add_plugins(GridDebugPlugin::<Cartesian3D>::new());
@@ -26,6 +26,18 @@ commands.spawn((
     DebugGridView3d,
     Transform::default(),
 ));
+```
+
+`DebugGridView` sets the size of the cells, the color, and whether hexes have a pointy or a flat top. Its method `layout` returns a `GridLayout`, which converts between cells and points. The points are relative to the grid. To place your own entities on the grid, spawn them as its children, with a translation from this layout:
+
+```rust
+let grid = RegularGrid::new_hex_3d(8, 2, 8);
+let layout = GridLayout::regular::<Hex3D>(1.0, 0.5, HexTop::Pointy);
+let view = DebugGridView {
+    hex_top: layout.hex_top,
+    ..DebugGridView::new(Color::WHITE, layout.cell_size.into())
+};
+let translation: Vec3 = view.layout().cell_centre(&grid, (3, 0, 5).into()).into();
 ```
 
 <p align="center">

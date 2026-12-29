@@ -14,7 +14,9 @@ use crate::direction::{DirectionIndex, GridDirection};
 /// One of the sides of a cell of a hex grid, or the layer above or below it.
 ///
 /// Seen from above, `Side0` points to the right, and each next side points 60° further
-/// counter-clockwise. In 2D, "above" is the side of the viewer.
+/// counter-clockwise. These angles are for cells with a pointy top.
+/// [`HexTop::Flat`](crate::layout::HexTop::Flat) turns all of them by 90° clockwise. In 2D, "above"
+/// is the side of the viewer.
 ///
 /// `Side1` and `Side2` lead to the next row in 2D and to the previous row in 3D. `Side4` and
 /// `Side5` lead to the other one. [`coordinates`](super::coordinates) shows how the rows are

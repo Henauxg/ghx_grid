@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 pub enum Tiling {
     /// Squares.
     Square,
-    /// Hexes with a pointy top.
+    /// Hexes. [`HexTop`](crate::layout::HexTop) says whether they have a pointy or a flat top.
     Hex,
 }
 

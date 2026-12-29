@@ -4,7 +4,6 @@ use std::marker::PhantomData;
 
 use bevy::app::{App, Plugin, PostUpdate};
 use bevy::transform::TransformSystems;
-use ghx_grid::cartesian::coordinates::CartesianCoordinates;
 use ghx_grid::coordinate_system::CoordinateSystem;
 
 use super::markers::{
@@ -13,11 +12,11 @@ use super::markers::{
 };
 use super::view::{draw_debug_grids_2d, draw_debug_grids_3d, GridViewGizmoGroup};
 
-/// Draws every square grid that has a [`DebugGridView3d`](super::view::DebugGridView3d) or a
+/// Draws every square or hex grid that has a [`DebugGridView3d`](super::view::DebugGridView3d) or a
 /// [`DebugGridView2d`](super::view::DebugGridView2d), and the
 /// [`GridMarker`](super::markers::GridMarker)s on it.
 ///
-/// Add one plugin for each square coordinate system that you use.
+/// Add one plugin for each coordinate system that you use.
 #[derive(Clone, Copy, Debug)]
 pub struct GridDebugPlugin<C: CoordinateSystem> {
     typestate: PhantomData<C>,
@@ -39,55 +38,61 @@ impl<C: CoordinateSystem> Default for GridDebugPlugin<C> {
     }
 }
 
-impl<C: CartesianCoordinates> Plugin for GridDebugPlugin<C> {
+impl<C: CoordinateSystem> Plugin for GridDebugPlugin<C> {
     fn build(&self, app: &mut App) {
         use bevy::ecs::schedule::IntoScheduleConfigs;
-        use bevy::gizmos::AppGizmoBuilder;
-
-        app.add_systems(
-            PostUpdate,
-            (draw_debug_grids_3d::<C>, draw_debug_grids_2d::<C>).after(TransformSystems::Propagate),
-        )
-        .init_gizmo_group::<GridViewGizmoGroup>();
-        if !app.is_plugin_added::<MarkerPlugin>() {
-            app.add_plugins(MarkerPlugin);
-        }
-    }
-}
-
-/// Draws the markers of every grid. It is added once, because the markers do not depend on the
-/// coordinate system.
-struct MarkerPlugin;
-
-impl Plugin for MarkerPlugin {
-    fn build(&self, app: &mut App) {
-        use bevy::ecs::schedule::IntoScheduleConfigs;
-        use bevy::gizmos::AppGizmoBuilder;
 
         app.add_systems(
             PostUpdate,
             (
                 (
-                    despawn_debug_markers,
-                    insert_transform_on_new_markers,
-                    update_marker_positions,
+                    insert_transform_on_new_markers::<C>,
+                    update_marker_positions::<C>,
                 )
                     .chain()
+                    .after(despawn_debug_markers)
                     .before(TransformSystems::Propagate),
-                (draw_debug_markers_3d, draw_debug_markers_2d).after(TransformSystems::Propagate),
+                (
+                    draw_debug_grids_3d::<C>,
+                    draw_debug_grids_2d::<C>,
+                    draw_debug_markers_3d::<C>,
+                    draw_debug_markers_2d::<C>,
+                )
+                    .after(TransformSystems::Propagate),
             ),
+        );
+        if !app.is_plugin_added::<SharedPlugin>() {
+            app.add_plugins(SharedPlugin);
+        }
+    }
+}
+
+/// What does not depend on the coordinate system. It is added once.
+struct SharedPlugin;
+
+impl Plugin for SharedPlugin {
+    fn build(&self, app: &mut App) {
+        use bevy::ecs::schedule::IntoScheduleConfigs;
+        use bevy::gizmos::AppGizmoBuilder;
+
+        app.add_systems(
+            PostUpdate,
+            despawn_debug_markers.before(TransformSystems::Propagate),
         )
         .add_message::<MarkerDespawnEvent>()
+        .init_gizmo_group::<GridViewGizmoGroup>()
         .init_gizmo_group::<MarkersGroup>();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use std::any::TypeId;
     use std::f32::consts::FRAC_PI_6;
 
-    use bevy::app::{App, PostUpdate};
+    use bevy::app::App;
     use bevy::asset::{AssetPlugin, Assets};
     use bevy::color::Color;
     use bevy::ecs::entity::Entity;
@@ -98,6 +103,9 @@ mod tests {
     use bevy::transform::components::Transform;
     use bevy::transform::TransformPlugin;
     use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
+    use ghx_grid::coordinate_system::CoordinateSystem;
+    use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
+    use ghx_grid::layout::{GridLayout, HexTop};
     use ghx_grid::position::GridPosition;
     use ghx_grid::regular_grid::RegularGrid;
 
@@ -107,14 +115,21 @@ mod tests {
     };
     use super::GridDebugPlugin;
 
-    fn new_app() -> App {
+    fn new_app_without_plugin() -> App {
         use bevy::asset::AssetApp;
 
         let mut app = App::new();
         app.add_plugins((AssetPlugin::default(), TimePlugin, TransformPlugin));
         app.init_asset::<GizmoAsset>();
+        app
+    }
+
+    fn new_app() -> App {
+        let mut app = new_app_without_plugin();
         app.add_plugins(GridDebugPlugin::<Cartesian3D>::new());
         app.add_plugins(GridDebugPlugin::<Cartesian2D>::new());
+        app.add_plugins(GridDebugPlugin::<Hex2D>::new());
+        app.add_plugins(GridDebugPlugin::<Hex3D>::new());
         app
     }
 
@@ -144,7 +159,7 @@ mod tests {
         (min, max)
     }
 
-    fn center(points: &[Vec3]) -> Vec3 {
+    fn centre(points: &[Vec3]) -> Vec3 {
         let (min, max) = bounds(points);
         (min + max) / 2.0
     }
@@ -157,14 +172,20 @@ mod tests {
     }
 
     #[test]
-    fn two_coordinate_systems_share_the_marker_systems() {
-        let system_count = |app: &App| app.get_schedule(PostUpdate).unwrap().graph().systems.len();
-        let mut app = App::new();
-        app.add_plugins(GridDebugPlugin::<Cartesian3D>::new());
-        let with_one_plugin = system_count(&app);
-        app.add_plugins(GridDebugPlugin::<Cartesian2D>::new());
-        // The systems that draw the lines, in 2D and in 3D.
-        assert_eq!(system_count(&app), with_one_plugin + 2);
+    fn a_marker_is_drawn_once_with_two_coordinate_systems() {
+        let count_points = |app: &mut App| {
+            let grid = RegularGrid::new_cartesian_3d(2, 2, 2);
+            let view = DebugGridView3dBundle::default();
+            let grid = app.world_mut().spawn((grid, view, Transform::default()));
+            let grid = grid.id();
+            add_marker(app, grid, 0, 0);
+            drawn_points::<MarkersGroup>(app).len()
+        };
+        let mut with_one_plugin = new_app_without_plugin();
+        with_one_plugin.add_plugins(GridDebugPlugin::<Cartesian3D>::new());
+        let expected = count_points(&mut with_one_plugin);
+        assert!(expected > 0);
+        assert_eq!(count_points(&mut new_app()), expected);
     }
 
     #[test]
@@ -173,27 +194,31 @@ mod tests {
         let tilted = Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_6));
         let stretched = turned.with_scale(Vec3::new(3.0, 1.0, 1.0));
         for transform in [turned, tilted, stretched] {
-            let mut app = new_app();
-            let grid = RegularGrid::new_cartesian_2d(2, 2);
-            let grid = app
-                .world_mut()
-                .spawn((grid, DebugGridView2dBundle::default(), transform))
-                .id();
-            add_marker(&mut app, grid, 0, 0);
+            check_square_marker_in_2d(RegularGrid::new_cartesian_2d(2, 2), transform);
+            check_square_marker_in_2d(RegularGrid::new_cartesian_3d(2, 2, 2), transform);
+        }
+    }
 
-            let points = drawn_points::<MarkersGroup>(&mut app);
-            // The outline is 1.05 wide, around the center of the cell.
-            for (x, y) in [
-                (-0.025, -0.025),
-                (1.025, -0.025),
-                (1.025, 1.025),
-                (-0.025, 1.025),
-            ] {
-                let corner = transform.transform_point(Vec3::new(x, y, 0.0));
-                let corner = corner.with_z(0.0);
-                let is_drawn = points.iter().any(|point| point.distance(corner) < 0.001);
-                assert!(is_drawn, "{corner} is not in {points:?}");
-            }
+    fn check_square_marker_in_2d<C: CoordinateSystem>(grid: RegularGrid<C>, transform: Transform) {
+        let mut app = new_app();
+        let grid = app
+            .world_mut()
+            .spawn((grid, DebugGridView2dBundle::default(), transform))
+            .id();
+        add_marker(&mut app, grid, 0, 0);
+
+        let points = drawn_points::<MarkersGroup>(&mut app);
+        // The outline is 1.05 wide, around the centre of the cell.
+        for (x, y) in [
+            (-0.025, -0.025),
+            (1.025, -0.025),
+            (1.025, 1.025),
+            (-0.025, 1.025),
+        ] {
+            let corner = transform.transform_point(Vec3::new(x, y, 0.0));
+            let corner = corner.with_z(0.0);
+            let is_drawn = points.iter().any(|point| point.distance(corner) < 0.001);
+            assert!(is_drawn, "{corner} is not in {points:?}");
         }
     }
 
@@ -213,9 +238,9 @@ mod tests {
         add_marker(&mut app, grid, 1, 0);
 
         let lines = drawn_points::<GridViewGizmoGroup>(&mut app);
-        assert_near(center(&lines), Vec3::new(14.0, 22.0, 31.0));
+        assert_near(centre(&lines), Vec3::new(14.0, 22.0, 31.0));
         let marker = drawn_points::<MarkersGroup>(&mut app);
-        assert_near(center(&marker), Vec3::new(13.0, 21.0, 31.0));
+        assert_near(centre(&marker), Vec3::new(13.0, 21.0, 31.0));
         let (min, max) = bounds(&marker);
         assert_near(max - min, Vec3::splat(2.1));
     }
@@ -229,17 +254,17 @@ mod tests {
             .spawn((grid, DebugGridView3dBundle::default(), Transform::default()))
             .id();
         let marker = add_marker(&mut app, grid, 1, 0);
-        let marker_center = |app: &mut App| center(&drawn_points::<MarkersGroup>(app));
-        assert_near(marker_center(&mut app), Vec3::new(1.5, 0.5, 0.5));
+        let marker_centre = |app: &mut App| centre(&drawn_points::<MarkersGroup>(app));
+        assert_near(marker_centre(&mut app), Vec3::new(1.5, 0.5, 0.5));
 
         app.world_mut().get_mut::<GridMarker>(marker).unwrap().pos = GridPosition::new_xy(2, 3);
-        assert_near(marker_center(&mut app), Vec3::new(2.5, 3.5, 0.5));
+        assert_near(marker_centre(&mut app), Vec3::new(2.5, 3.5, 0.5));
 
         app.world_mut()
             .get_mut::<DebugGridView>(grid)
             .unwrap()
             .cell_size = Vec3::splat(2.0);
-        assert_near(marker_center(&mut app), Vec3::new(5.0, 7.0, 1.0));
+        assert_near(marker_centre(&mut app), Vec3::new(5.0, 7.0, 1.0));
 
         let other = RegularGrid::new_cartesian_3d(4, 4, 1);
         let other = app
@@ -252,6 +277,113 @@ mod tests {
             .id();
         app.update();
         app.world_mut().entity_mut(other).add_child(marker);
-        assert_near(marker_center(&mut app), Vec3::new(2.5, 3.5, 0.5));
+        assert_near(marker_centre(&mut app), Vec3::new(2.5, 3.5, 0.5));
+    }
+
+    #[test]
+    fn a_hex_grid_and_its_marker_have_the_shape_of_the_layout() {
+        for hex_top in [HexTop::Pointy, HexTop::Flat] {
+            let cell_size = Vec3::new(2.0, 3.0, 4.0);
+            let view = DebugGridView {
+                hex_top,
+                ..DebugGridView::new(Color::WHITE, cell_size)
+            };
+            let layout = GridLayout::new(cell_size.to_array()).with_hex_top(hex_top);
+
+            let mut app = new_app();
+            let grid = RegularGrid::new_hex_3d(3, 2, 4);
+            let grid_size = Vec3::from(layout.grid_size(&grid));
+            let pos = GridPosition::new_xy(1, 1);
+            let marker_centre = Vec3::from(layout.cell_centre(&grid, pos));
+            let view_3d = DebugGridView3dBundle {
+                view,
+                ..Default::default()
+            };
+            let grid = app
+                .world_mut()
+                .spawn((grid, view_3d, Transform::default()))
+                .id();
+            add_marker(&mut app, grid, pos.x, pos.y);
+            let (min, max) = bounds(&drawn_points::<GridViewGizmoGroup>(&mut app));
+            assert_near(min, Vec3::ZERO);
+            assert_near(max, grid_size);
+            let marker = drawn_points::<MarkersGroup>(&mut app);
+            assert_near(centre(&marker), marker_centre);
+            let (min, max) = bounds(&marker);
+            assert_near(max - min, cell_size * 1.05);
+
+            let mut app = new_app();
+            let grid = RegularGrid::new_hex_2d(3, 4);
+            let grid_size = Vec3::from(layout.grid_size(&grid));
+            let view_2d = DebugGridView2dBundle {
+                view,
+                ..Default::default()
+            };
+            app.world_mut().spawn((grid, view_2d, Transform::default()));
+            let (min, max) = bounds(&drawn_points::<GridViewGizmoGroup>(&mut app));
+            assert_near(min, Vec3::ZERO);
+            assert_near(max, grid_size.with_z(0.0));
+        }
+    }
+
+    /// With a flat top, the place of a cell depends on the size of the grid: in 2D, column 0 is at
+    /// the top.
+    #[test]
+    fn a_marker_follows_the_size_of_its_grid() {
+        let view = DebugGridView {
+            hex_top: HexTop::Flat,
+            ..Default::default()
+        };
+        let pos = GridPosition::new_xy(1, 1);
+        let mut app = new_app();
+        let view = DebugGridView2dBundle {
+            view,
+            ..Default::default()
+        };
+        let small = RegularGrid::new_hex_2d(2, 2);
+        let grid = app
+            .world_mut()
+            .spawn((small, view, Transform::default()))
+            .id();
+        add_marker(&mut app, grid, pos.x, pos.y);
+        app.update();
+        let large = RegularGrid::new_hex_2d(5, 5);
+        let expected = view.view.layout().cell_centre(&large, pos);
+        app.world_mut().entity_mut(grid).insert(large);
+        let marker = drawn_points::<MarkersGroup>(&mut app);
+        assert_near(centre(&marker), Vec3::from(expected).with_z(0.0));
+    }
+
+    #[test]
+    fn each_edge_of_a_hex_grid_is_drawn_once() {
+        // 9 cells with 6 sides. 16 edges are shared by two cells.
+        let (edge_count, outer_count) = (9 * 6 - 16, 9 * 6 - 2 * 16);
+
+        let mut app = new_app();
+        let grid = RegularGrid::new_hex_2d(3, 3).looping_x();
+        let view = DebugGridView2dBundle::default();
+        app.world_mut().spawn((grid, view, Transform::default()));
+        let points = drawn_points::<GridViewGizmoGroup>(&mut app);
+        assert_eq!(points.len(), 2 * edge_count);
+
+        let mut app = new_app();
+        let grid = RegularGrid::new_hex_3d(3, 2, 3).looping_x();
+        let view = DebugGridView3dBundle::default();
+        app.world_mut().spawn((grid, view, Transform::default()));
+        let points = drawn_points::<GridViewGizmoGroup>(&mut app);
+        // All the edges at the bottom and at the top, those of the outside in between, and the
+        // upright ones from the bottom to the top
+        let line_count = 2 * edge_count + outer_count + outer_count;
+        assert_eq!(points.len(), 2 * line_count);
+        let in_mm = |point: &Vec3| (*point * 1000.0).round().as_ivec3().to_array();
+        let lines: HashSet<[[i32; 3]; 2]> = points
+            .chunks(2)
+            .filter_map(|line| line.iter().map(in_mm).collect::<Vec<_>>().try_into().ok())
+            .map(|mut line: [[i32; 3]; 2]| {
+                line.sort_unstable();
+                line
+            })
+            .collect();
+        assert_eq!(lines.len(), line_count);
     }
 }

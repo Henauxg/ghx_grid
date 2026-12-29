@@ -31,6 +31,7 @@ pub mod edge_data;
 pub mod grid;
 pub mod grid_data;
 pub mod hex;
+pub mod layout;
 pub mod metric;
 pub mod obstacles;
 #[cfg(feature = "pathfinding")]

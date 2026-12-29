@@ -1,7 +1,7 @@
 //! Bevy plugins and utilities for the 2D and 3D grids of [`ghx_grid`], which this crate exports.
 //!
-//! With the feature `debug-plugin`, which is on by default, a square grid can be drawn with
-//! markers on some of its cells:
+//! With the feature `debug-plugin`, which is on by default, a square or hex grid can be drawn
+//! with markers on some of its cells:
 //!
 #![cfg_attr(feature = "debug-plugin", doc = "```no_run")]
 #![cfg_attr(not(feature = "debug-plugin"), doc = "```ignore")]

@@ -5,7 +5,7 @@
 | Crate | Content |
 | --- | --- |
 | [`ghx_grid`](crates/ghx_grid/README.md) | Structures and utilities to manipulate 2D and 3D grid data, on square and hex grids |
-| [`bevy_ghx_grid`](crates/bevy_ghx_grid/README.md) | Uses and exports `ghx_grid`, and adds Bevy plugins, such as a debug view of square grids |
+| [`bevy_ghx_grid`](crates/bevy_ghx_grid/README.md) | Uses and exports `ghx_grid`, and adds Bevy plugins, such as a debug view of square and hex grids |
 
 Each crate has its own changelog, and lists the versions of Bevy that it works with.
 

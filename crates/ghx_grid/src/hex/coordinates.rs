@@ -1,7 +1,7 @@
 //! The coordinate systems of hex grids.
 //!
-//! The cells have a pointy top. Each layer is a rectangle of cells. Rows and columns are counted
-//! from 0, and the odd rows are shifted by half a cell to the right.
+//! Each layer is a rectangle of cells. Rows and columns are counted from 0. By default, the cells
+//! have a pointy top, and the odd rows are shifted by half a cell to the right.
 //!
 //! This is the bottom left of a [`Hex2D`] grid, with the column and the row of each cell:
 //!
@@ -24,8 +24,8 @@
 //! the same column and in the previous one. For a cell on an odd row, they are in the same column
 //! and in the next one.
 //!
-//! To get cells with a flat top, turn the grid by 90° clockwise when you draw it.
-//! [`Side0`](HexDirection::Side0) then points down.
+//! To draw cells with a flat top, use [`HexTop::Flat`](crate::layout::HexTop::Flat), which
+//! turns the grid.
 
 #[cfg(feature = "bevy")]
 use bevy::ecs::component::Component;
