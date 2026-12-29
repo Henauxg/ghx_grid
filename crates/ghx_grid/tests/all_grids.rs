@@ -163,7 +163,7 @@ fn a_full_turn_changes_nothing() {
             }
         }
         for (index, &rotation) in turns.iter().enumerate() {
-            assert_eq!(rotation.index(), index);
+            assert_eq!(rotation.index().get(), index);
             assert_eq!(rotation.next(), rotation.rotated(step));
             assert_eq!(
                 rotation.opposite(),

@@ -2,7 +2,7 @@
 
 ## Version 0.12.0 (not released)
 
-This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The index of a cell and the index of a direction are now types of their own.
+This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The indexes of cells, directions and rotations are now types of their own.
 
 ### Added
 
@@ -26,7 +26,11 @@ This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosit
   - Replace `usize::from(direction)` with `direction.index().get()`, for example to read the result of `neighbours_by_direction`
   - In a direction type of your own, implement `GridDirection::index` instead of `Into<usize>`
   - `DirectionIndex` has no `Default`, and does not support `serde` or `Reflect`. Store the direction itself, or its number
-- `{:?}` prints the index of a cell as `CellIndex(4)` instead of `4`, and the index of a direction as `DirectionIndex(4)`. `{}` still prints `4`
+- `Rotation::index` returns a `RotationIndex` instead of a `usize`. To update:
+  - Get the number with `rotation.index().get()`
+  - In a rotation type of your own, return `RotationIndex::new(number)` from `index`
+  - `RotationIndex` has no `Default`, and does not support `serde` or `Reflect`. Store the rotation itself, or its number
+- `{:?}` prints the index of a cell as `CellIndex(4)` instead of `4`, the index of a direction as `DirectionIndex(4)`, and the index of a rotation as `RotationIndex(4)`. `{}` still prints `4`
 - `serde` still writes the index of a cell as a number, and so does Bevy's reflection if the feature `serde` is on, as it is by default
 - The type of the grid in `GridData` is `RegularGrid` by default: `GridData<Cartesian2D, bool>` is the same type as `GridData<Cartesian2D, bool, RegularGrid<Cartesian2D>>`. Code that names the grid still compiles
 

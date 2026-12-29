@@ -205,5 +205,5 @@ fn rotate(offset: GridDelta, axis: CartesianDirection, rotation: CartesianRotati
         CartesianDirection::ZForward => GridDelta::new(dy.saturating_neg(), dx, dz),
         CartesianDirection::ZBackward => GridDelta::new(dy, dx.saturating_neg(), dz),
     };
-    (0..rotation.index()).fold(offset, |turned, _| quarter_turn(turned))
+    (0..rotation.index().get()).fold(offset, |turned, _| quarter_turn(turned))
 }

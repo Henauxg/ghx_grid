@@ -89,7 +89,7 @@ impl RowAxis {
             _ => return offset,
         };
         let mut axial = self.axial_delta(/* is_from_odd_row */ false, offset);
-        for _ in 0..rotation.index() {
+        for _ in 0..rotation.index().get() {
             let AxialDelta { q, r, .. } = axial;
             (axial.q, axial.r) = if is_towards_next_row {
                 (-r, q + r)

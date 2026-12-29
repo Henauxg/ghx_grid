@@ -9,7 +9,7 @@
 
 ### Changed
 
-- Updated `ghx_grid` to 0.12, which renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, and where the indexes of cells and directions are types of their own. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
+- Updated `ghx_grid` to 0.12, which renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, and where the indexes of cells, directions and rotations are types of their own. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
 
 ### Removed
 

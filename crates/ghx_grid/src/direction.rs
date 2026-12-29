@@ -5,7 +5,8 @@ use std::fmt;
 #[cfg(doc)]
 use crate::coordinate_system::CoordinateSystem;
 
-/// The position of a direction in the [list of its coordinate system](CoordinateSystem::directions).
+/// The position of a direction in the
+/// [list of its coordinate system](CoordinateSystem::directions).
 ///
 /// [`GridDirection::index`] returns it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

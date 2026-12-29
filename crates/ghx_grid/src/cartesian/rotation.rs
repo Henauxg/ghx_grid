@@ -11,7 +11,7 @@ use bevy::reflect::Reflect;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::rotation::Rotation;
+use crate::rotation::{Rotation, RotationIndex};
 
 /// A counter-clockwise rotation by a number of quarter turns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -33,8 +33,8 @@ pub enum CartesianRotation {
 impl Rotation for CartesianRotation {
     const ALL: &'static [Self] = &[Self::Rot0, Self::Rot90, Self::Rot180, Self::Rot270];
 
-    fn index(self) -> usize {
-        self as usize
+    fn index(self) -> RotationIndex {
+        RotationIndex::new(self as usize)
     }
 
     fn rotated(self, by: Self) -> Self {

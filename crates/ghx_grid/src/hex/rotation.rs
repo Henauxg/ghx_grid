@@ -11,7 +11,7 @@ use bevy::reflect::Reflect;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::rotation::Rotation;
+use crate::rotation::{Rotation, RotationIndex};
 
 /// A counter-clockwise rotation by a number of sixths of a turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -44,12 +44,12 @@ impl Rotation for HexRotation {
         Self::Rot300,
     ];
 
-    fn index(self) -> usize {
-        self as usize
+    fn index(self) -> RotationIndex {
+        RotationIndex::new(self as usize)
     }
 
     fn rotated(self, by: Self) -> Self {
-        (0..by.index()).fold(self, |rotation, _| rotation.next())
+        (0..by.index().get()).fold(self, |rotation, _| rotation.next())
     }
 
     fn next(self) -> Self {
@@ -68,6 +68,6 @@ impl Rotation for HexRotation {
     }
 
     fn rad(self) -> f32 {
-        self.index() as f32 * FRAC_PI_3
+        self.index().get() as f32 * FRAC_PI_3
     }
 }

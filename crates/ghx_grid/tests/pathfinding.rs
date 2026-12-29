@@ -264,7 +264,7 @@ impl Movement for Horse {
         use ghx_grid::rotation::Rotation;
 
         let grid = self.is_wall.grid();
-        let forwards = Cartesian2D.directions()[from.rotation.index()];
+        let forwards = Cartesian2D.directions()[from.rotation.index().get()];
         let walk = move |units| {
             let cell = grid.step_by(grid.pos_from_index(from.cell)?, forwards, units)?;
             let cell = grid.index_from_pos(cell)?;

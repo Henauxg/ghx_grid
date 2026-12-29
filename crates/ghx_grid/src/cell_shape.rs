@@ -264,7 +264,7 @@ impl<C: CoordinateSystem> CellShape<C> {
     #[inline]
     pub(crate) fn offsets(&self, rotation: C::Rotation) -> &[GridDelta] {
         self.offsets
-            .get(rotation.index())
+            .get(rotation.index().get())
             .map_or(&[], Vec::as_slice)
     }
 }

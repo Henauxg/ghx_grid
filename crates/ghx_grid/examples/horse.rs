@@ -50,7 +50,7 @@ impl Horse {
     fn walk(&self, from: State, steps: i32) -> Option<State> {
         let grid = self.is_wall.grid();
         // The directions follow each other counter-clockwise, as the rotations do.
-        let &forwards = CARTESIAN_2D_DIRECTIONS.get(from.rotation.index())?;
+        let &forwards = CARTESIAN_2D_DIRECTIONS.get(from.rotation.index().get())?;
         let pos = grid.step_by(grid.pos_from_index(from.cell)?, forwards, steps)?;
         let cell = grid.index_from_pos(pos)?;
         Some(State { cell, ..from })

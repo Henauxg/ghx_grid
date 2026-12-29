@@ -474,7 +474,7 @@ fn a_rotation_follows_the_directions_around_its_axis() {
 #[test]
 fn quarter_turns_add_up() {
     for (index, &rotation) in CartesianRotation::ALL.iter().enumerate() {
-        assert_eq!(rotation.index(), index);
+        assert_eq!(rotation.index().get(), index);
         assert_eq!(rotation.rad(), index as f32 * PI / 2.0);
         assert_eq!(rotation.next(), rotation.rotated(CartesianRotation::Rot90));
         assert_eq!(
@@ -486,7 +486,7 @@ fn quarter_turns_add_up() {
             assert_eq!(rotation.rotated(other), expected);
         }
     }
-    assert_eq!(CartesianRotation::default().index(), 0);
+    assert_eq!(CartesianRotation::default().index().get(), 0);
 }
 
 #[test]
