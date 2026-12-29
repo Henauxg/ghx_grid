@@ -8,12 +8,12 @@ use criterion::{criterion_group, criterion_main, BenchmarkGroup, BenchmarkId, Cr
 use ghx_grid::area::{Area, Spread};
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::edge_data::EdgeData;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::grid_data::GridData;
 use ghx_grid::metric::{Diagonals, Metric};
 use ghx_grid::obstacles::Obstacles;
 use ghx_grid::pathfinding::{self, Movement};
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::sight;
 
@@ -33,7 +33,7 @@ const WALL_HEIGHT: u32 = 4;
 struct Map<C: CoordinateSystem> {
     name: &'static str,
     /// The cell of the actor, in the middle of the map.
-    actor: GridPosition,
+    actor: CellPosition,
     is_solid: GridData<C, bool, RegularGrid<C>>,
     is_wall: EdgeData<C, bool>,
 }
@@ -41,46 +41,42 @@ struct Map<C: CoordinateSystem> {
 impl<C: CoordinateSystem> Map<C> {
     /// Creates a map with pillars on one layer.
     fn flat(name: &'static str, grid: RegularGrid<C>) -> Self {
-        let actor = GridPosition::new_xy(FLAT_SIZE / 2, FLAT_SIZE / 2);
+        let actor = CellPosition::new_xy(FLAT_SIZE / 2, FLAT_SIZE / 2);
         let is_pillar = |cell| scramble(cell).is_multiple_of(16);
         Self::new(name, grid, actor, is_pillar, |_| true)
     }
 
     /// Creates a map with hills and pillars.
     fn with_hills(name: &'static str, grid: RegularGrid<C>) -> Self {
-        let actor = GridPosition::new(SIZE / 2, hill_height(SIZE / 2, SIZE / 2), SIZE / 2);
-        let is_solid = |cell: GridPosition| {
-            let column = GridPosition::new(cell.x, 0, cell.z);
+        let actor = CellPosition::new(SIZE / 2, hill_height(SIZE / 2, SIZE / 2), SIZE / 2);
+        let is_solid = |cell: CellPosition| {
+            let column = CellPosition::new(cell.x, 0, cell.z);
             let is_pillar = scramble(column).is_multiple_of(16);
             let pillar_height = if is_pillar { WALL_HEIGHT } else { 0 };
             cell.y < hill_height(cell.x, cell.z) + pillar_height
         };
         // No wall floats in the air.
-        let can_have_wall = |cell: GridPosition| cell.y < hill_height(cell.x, cell.z) + WALL_HEIGHT;
+        let can_have_wall = |cell: CellPosition| cell.y < hill_height(cell.x, cell.z) + WALL_HEIGHT;
         Self::new(name, grid, actor, is_solid, can_have_wall)
     }
 
     fn new(
         name: &'static str,
         grid: RegularGrid<C>,
-        actor: GridPosition,
-        is_solid: impl Fn(GridPosition) -> bool,
-        can_have_wall: impl Fn(GridPosition) -> bool,
+        actor: CellPosition,
+        is_solid: impl Fn(CellPosition) -> bool,
+        can_have_wall: impl Fn(CellPosition) -> bool,
     ) -> Self {
         let is_solid = GridData::from_fn(grid.clone(), |index| {
             let cell = grid.pos_from_index(index);
             cell.is_some_and(|cell| cell != actor && is_solid(cell))
         });
         let mut is_wall = EdgeData::new(grid.clone(), false);
-        for index in grid.indexes() {
+        for cell in grid.positions() {
             for (side, &direction) in (0..).zip(grid.coord_system().directions()) {
-                let cell = grid.pos_from_index(index);
-                let is_built = cell.is_some_and(|cell| {
-                    let seed = GridPosition::new(cell.x, cell.y, cell.z + SIZE * (side + 1));
-                    can_have_wall(cell) && scramble(seed).is_multiple_of(32)
-                });
-                if let Some(is_wall) = is_wall.get_mut(index, direction) {
-                    *is_wall = is_built;
+                if let Some(is_wall) = is_wall.get_mut(cell, direction) {
+                    let seed = CellPosition::new(cell.x, cell.y, cell.z + SIZE * (side + 1));
+                    *is_wall = can_have_wall(cell) && scramble(seed).is_multiple_of(32);
                 }
             }
         }
@@ -93,13 +89,13 @@ impl<C: CoordinateSystem> Map<C> {
     }
 
     /// Returns a cell that is `distance` columns and `distance / 2` rows away from the actor.
-    fn cell_at(&self, distance: u32) -> GridPosition {
-        let GridPosition { x, y, z } = self.actor;
+    fn cell_at(&self, distance: u32) -> CellPosition {
+        let CellPosition { x, y, z } = self.actor;
         if self.grid().size_z() == 1 {
-            GridPosition::new(x + distance, y + distance / 2, z)
+            CellPosition::new(x + distance, y + distance / 2, z)
         } else {
             let (x, z) = (x + distance, z + distance / 2);
-            GridPosition::new(x, hill_height(x, z), z)
+            CellPosition::new(x, hill_height(x, z), z)
         }
     }
 }
@@ -111,24 +107,24 @@ impl<C: CoordinateSystem> Obstacles for Map<C> {
         self.is_solid.grid()
     }
 
-    fn blocks_cell(&self, cell: GridPosition) -> bool {
+    fn blocks_cell(&self, cell: CellPosition) -> bool {
         self.is_solid.blocks_cell(cell)
     }
 
-    fn blocks_edge(&self, cell: GridPosition, direction: C::Direction) -> bool {
+    fn blocks_edge(&self, cell: CellPosition, direction: C::Direction) -> bool {
         self.is_wall.blocks_edge(cell, direction)
     }
 }
 
 /// An actor that flies through the free cells.
 impl<C: CoordinateSystem> Movement for Map<C> {
-    type State = GridIndex;
+    type State = CellIndex;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
+    fn cell(&self, state: CellIndex) -> CellIndex {
         state
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
         let grid = self.grid();
         let steps = grid.pos_from_index(from).into_iter().flat_map(move |cell| {
             let directions = grid.coord_system().directions().iter();
@@ -141,7 +137,7 @@ impl<C: CoordinateSystem> Movement for Map<C> {
         })
     }
 
-    fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
         let grid = self.grid();
         match (grid.pos_from_index(from), grid.pos_from_index(to)) {
             (Some(from), Some(to)) => grid.distance(from, to),
@@ -157,7 +153,7 @@ fn hill_height(x: u32, z: u32) -> u32 {
 }
 
 /// Returns a number that looks random, and is always the same for a cell (SplitMix64).
-fn scramble(cell: GridPosition) -> u64 {
+fn scramble(cell: CellPosition) -> u64 {
     let cell = u64::from(cell.x) | u64::from(cell.y) << 20 | u64::from(cell.z) << 40;
     let value = cell.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -245,8 +241,8 @@ impl Measure for FindPath {
         let from = map.grid().index_from_pos_unchecked(map.actor);
         // The closest free cell to this one, because it can be a pillar.
         let around = map.grid().index_from_pos_unchecked(map.cell_at(2 * RADIUS));
-        let is_free = |index: GridIndex| map.is_solid.get(index) == Some(&false);
-        let Some(to) = (around..map.grid().cell_count()).find(|&index| is_free(index)) else {
+        let mut cells = map.is_solid.iter_with_index().skip(around.get());
+        let Some((to, _)) = cells.find(|&(_, is_solid)| !is_solid) else {
             return;
         };
         group.bench_function(BenchmarkId::from_parameter(map.name), |bencher| {

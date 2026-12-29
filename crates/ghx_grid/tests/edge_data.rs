@@ -10,6 +10,7 @@ use ghx_grid::cell_shape::CellShape;
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::direction::GridDirection;
 use ghx_grid::edge_data::EdgeData;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::hex::coordinates::Hex2D;
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::hex::rotation::HexRotation;
@@ -68,7 +69,8 @@ fn an_edge_has_the_same_value_from_both_cells() {
 fn a_cell_outside_the_grid_has_no_edges() {
     let mut edges = EdgeData::new(RegularGrid::new_cartesian_2d(2, 2), 0);
     assert_eq!(edges.get((2, 0), CartesianDirection::XBackward), None);
-    assert_eq!(edges.get(9, CartesianDirection::XBackward), None);
+    let outside = CellIndex::new(9);
+    assert_eq!(edges.get(outside, CartesianDirection::XBackward), None);
     assert!(edges
         .get_mut((2, 0), CartesianDirection::XBackward)
         .is_none());

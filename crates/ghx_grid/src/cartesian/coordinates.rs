@@ -13,7 +13,7 @@ use crate::cartesian::direction::CartesianDirection;
 use crate::cartesian::rotation::CartesianRotation;
 use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 
 /// The directions of a [`Cartesian2D`] grid.
 pub const CARTESIAN_2D_DIRECTIONS: &[CartesianDirection] = &[
@@ -69,12 +69,12 @@ impl CoordinateSystem for Cartesian2D {
     }
 
     #[inline]
-    fn delta(&self, _from: GridPosition, direction: CartesianDirection, units: i32) -> GridDelta {
+    fn delta(&self, _from: CellPosition, direction: CartesianDirection, units: i32) -> GridDelta {
         delta(direction, units)
     }
 
     #[inline]
-    fn distance(&self, _from: GridPosition, delta: GridDelta) -> u32 {
+    fn distance(&self, _from: CellPosition, delta: GridDelta) -> u32 {
         distance(delta)
     }
 
@@ -84,7 +84,7 @@ impl CoordinateSystem for Cartesian2D {
     }
 
     #[inline]
-    fn exact_offset(&self, _from: GridPosition, delta: GridDelta) -> ExactOffset {
+    fn exact_offset(&self, _from: CellPosition, delta: GridDelta) -> ExactOffset {
         exact_offset(delta.dx, delta.dy, delta.dz)
     }
 
@@ -99,7 +99,7 @@ impl CoordinateSystem for Cartesian2D {
     }
 
     #[inline]
-    fn offset_at(&self, _anchor: GridPosition, offset: GridDelta) -> GridDelta {
+    fn offset_at(&self, _anchor: CellPosition, offset: GridDelta) -> GridDelta {
         offset
     }
 }
@@ -133,12 +133,12 @@ impl CoordinateSystem for Cartesian3D {
     }
 
     #[inline]
-    fn delta(&self, _from: GridPosition, direction: CartesianDirection, units: i32) -> GridDelta {
+    fn delta(&self, _from: CellPosition, direction: CartesianDirection, units: i32) -> GridDelta {
         delta(direction, units)
     }
 
     #[inline]
-    fn distance(&self, _from: GridPosition, delta: GridDelta) -> u32 {
+    fn distance(&self, _from: CellPosition, delta: GridDelta) -> u32 {
         distance(delta)
     }
 
@@ -148,7 +148,7 @@ impl CoordinateSystem for Cartesian3D {
     }
 
     #[inline]
-    fn exact_offset(&self, _from: GridPosition, delta: GridDelta) -> ExactOffset {
+    fn exact_offset(&self, _from: CellPosition, delta: GridDelta) -> ExactOffset {
         exact_offset(delta.dx, delta.dz, delta.dy)
     }
 
@@ -163,7 +163,7 @@ impl CoordinateSystem for Cartesian3D {
     }
 
     #[inline]
-    fn offset_at(&self, _anchor: GridPosition, offset: GridDelta) -> GridDelta {
+    fn offset_at(&self, _anchor: CellPosition, offset: GridDelta) -> GridDelta {
         offset
     }
 }

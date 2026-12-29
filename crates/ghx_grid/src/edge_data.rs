@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::coordinate_system::CoordinateSystem;
 use crate::direction::{DirectionIndex, GridDirection};
 use crate::grid::CellRef;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 
 /// A grid with a value for each edge, which is the side that two cells share.
@@ -168,7 +168,7 @@ impl<C: CoordinateSystem, T> EdgeData<C, T> {
     }
 
     /// Returns each edge once: one of its cells, the direction to the other one, and the value.
-    pub fn iter(&self) -> impl Iterator<Item = (GridPosition, C::Direction, &T)> {
+    pub fn iter(&self) -> impl Iterator<Item = (CellPosition, C::Direction, &T)> {
         self.grid.indexes().flat_map(move |index| {
             let directions = self.grid.coord_system().directions().iter();
             directions
@@ -197,7 +197,7 @@ impl<C: CoordinateSystem, T> EdgeData<C, T> {
         let target: DirectionIndex = direction.into();
         let mut stored = directions.iter().filter(|other| is_stored(**other));
         let rank = stored.position(|&other| other.into() == target)?;
-        Some(index * (directions.len() / 2) + rank)
+        Some(index.get() * (directions.len() / 2) + rank)
     }
 }
 

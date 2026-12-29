@@ -7,10 +7,10 @@ use std::error::Error;
 
 use ghx_grid::cartesian::coordinates::Cartesian3D;
 use ghx_grid::cartesian::direction::CartesianDirection;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::grid_data::GridData;
 use ghx_grid::pathfinding::{self, Movement};
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 /// The number of solid blocks in each column, seen from above. The first line is row 0 of Z.
@@ -31,13 +31,13 @@ struct Pawn {
 }
 
 impl Pawn {
-    fn is_empty(&self, pos: GridPosition) -> bool {
+    fn is_empty(&self, pos: CellPosition) -> bool {
         self.is_solid.get(pos) == Some(&false)
     }
 
     /// Returns the cell where the pawn stands after one step, or `None` if it cannot make this
     /// step.
-    fn step(&self, from: GridPosition, direction: CartesianDirection) -> Option<GridPosition> {
+    fn step(&self, from: CellPosition, direction: CartesianDirection) -> Option<CellPosition> {
         let grid = self.is_solid.grid();
         let side = grid.step(from, direction)?;
         if !self.is_empty(side) {
@@ -56,13 +56,13 @@ impl Pawn {
 }
 
 impl Movement for Pawn {
-    type State = GridIndex;
+    type State = CellIndex;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
+    fn cell(&self, state: CellIndex) -> CellIndex {
         state
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
         let grid = self.is_solid.grid();
         let directions = [
             CartesianDirection::XForward,
@@ -76,7 +76,7 @@ impl Movement for Pawn {
         })
     }
 
-    fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
         let grid = self.is_solid.grid();
         match (grid.pos_from_index(from), grid.pos_from_index(to)) {
             // A climb or a fall is part of a step, so it adds no cost.

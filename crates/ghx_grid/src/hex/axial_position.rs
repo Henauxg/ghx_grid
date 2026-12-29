@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// The position of a cell of a hex grid, in axial coordinates.
 ///
-/// In a [`GridPosition`](crate::position::GridPosition), a step in the same direction changes the
+/// In a [`CellPosition`](crate::position::CellPosition), a step in the same direction changes the
 /// column of a cell in a different way on odd and even rows. In axial coordinates, it always adds
 /// the same values. <https://www.redblobgames.com/grids/hexagons/#coordinates-axial> describes
 /// these coordinates. In its drawings, the next row is lower, as in `Hex3D`.
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// [`HexCoordinates`](super::coordinates::HexCoordinates) converts between the two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component, Hash))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct AxialPosition {
     /// The column minus `row / 2`, where the division rounds down. It is negative for some cells of

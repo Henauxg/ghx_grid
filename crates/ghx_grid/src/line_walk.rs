@@ -5,7 +5,7 @@ use std::ops::{Add, Mul};
 
 use crate::cell_geometry::{ExactOffset, Tiling, SIDES_COUNT};
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 use crate::viewpoint::Viewpoint;
 
@@ -50,7 +50,7 @@ impl<D> StepsAcross<D> {
 /// A cell that lines can go through.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CellOnWay {
-    pub(crate) pos: GridPosition,
+    pub(crate) pos: CellPosition,
     /// The way to its centre from the centre of the cell where the lines start. It tells how often
     /// a line went around an axis that loops.
     pub(crate) centre: ExactOffset,
@@ -345,7 +345,7 @@ where
 
 fn steps_across<C: CoordinateSystem>(
     grid: &RegularGrid<C>,
-    cell: GridPosition,
+    cell: CellPosition,
 ) -> [StepsAcross<C::Direction>; SIDES_COUNT] {
     let system = grid.coord_system();
     let sides = system.tiling().sides();

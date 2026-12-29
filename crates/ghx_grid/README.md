@@ -13,14 +13,14 @@ The [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CH
 
 ```rust
 use ghx_grid::cartesian::direction::CartesianDirection;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 // Leaving the grid on the left leads to its right side.
 let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
-let corner = GridPosition::new_xy(0, 0);
+let corner = CellPosition::new_xy(0, 0);
 let left = grid.step(corner, CartesianDirection::XBackward);
-assert_eq!(left, Some(GridPosition::new_xy(7, 0)));
+assert_eq!(left, Some(CellPosition::new_xy(7, 0)));
 
 let mut heights = grid.new_grid_data(0);
 assert!(heights.set(corner, 3));
@@ -32,16 +32,16 @@ Moves, distances and data work in the same way on hex grids, which have their ow
 
 ```rust
 use ghx_grid::hex::direction::HexDirection;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 // 4 columns, 2 layers and 6 rows
 let grid = RegularGrid::new_hex_3d(4, 2, 6);
-let start = GridPosition::new(1, 0, 2);
-assert_eq!(grid.step(start, HexDirection::Side0), Some(GridPosition::new(2, 0, 2)));
-assert_eq!(grid.step(start, HexDirection::Up), Some(GridPosition::new(1, 1, 2)));
+let start = CellPosition::new(1, 0, 2);
+assert_eq!(grid.step(start, HexDirection::Side0), Some(CellPosition::new(2, 0, 2)));
+assert_eq!(grid.step(start, HexDirection::Up), Some(CellPosition::new(1, 1, 2)));
 // 3 steps on the layer, and 1 up
-assert_eq!(grid.distance(start, GridPosition::new(3, 1, 4)), 4);
+assert_eq!(grid.distance(start, CellPosition::new(3, 1, 4)), 4);
 ```
 
 A `CellShape` covers several cells, such as the body of a large actor or the cells of a spell. It can turn, and `RegularGrid::place` tells whether it fits in the grid:
@@ -49,14 +49,14 @@ A `CellShape` covers several cells, such as the body of a large actor or the cel
 ```rust
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::cell_shape::CellShape;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 let grid = RegularGrid::new_cartesian_2d(8, 4);
 let ogre = CellShape::rect(2, 2);
 let rotation = CartesianRotation::Rot0;
-assert!(grid.place(GridPosition::new_xy(6, 2), &ogre, rotation).is_some());
-assert!(grid.place(GridPosition::new_xy(7, 2), &ogre, rotation).is_none());
+assert!(grid.place(CellPosition::new_xy(6, 2), &ogre, rotation).is_some());
+assert!(grid.place(CellPosition::new_xy(7, 2), &ogre, rotation).is_none());
 ```
 
 ## Distances, sight and areas
@@ -139,7 +139,7 @@ The crate needs Rust 1.95. With the features `bevy` or `reflect`, it needs Rust 
 
  | **ghx_grid** | **bevy**  |
  | :----------- | :-------- |
- | 0.10-0.11    | 0.20      |
+ | 0.10-0.12    | 0.20      |
  | 0.9          | 0.19      |
  | 0.8          | 0.18      |
  | 0.7          | 0.16-0.17 |

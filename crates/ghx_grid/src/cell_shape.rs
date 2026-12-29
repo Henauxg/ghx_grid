@@ -15,7 +15,7 @@ use crate::cartesian::coordinates::{Cartesian2D, Cartesian3D, CartesianCoordinat
 use crate::cartesian::direction::CartesianDirection;
 use crate::coordinate_system::CoordinateSystem;
 use crate::hex::coordinates::{Hex2D, Hex3D};
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 use crate::rotation::Rotation;
 
 /// A set of cells around an anchor, such as the body of an actor, the cells of a spell or the brush
@@ -33,16 +33,16 @@ use crate::rotation::Rotation;
 /// ```
 /// use ghx_grid::cartesian::rotation::CartesianRotation;
 /// use ghx_grid::cell_shape::CellShape;
-/// use ghx_grid::position::GridPosition;
+/// use ghx_grid::position::CellPosition;
 /// use ghx_grid::regular_grid::RegularGrid;
 ///
 /// let grid = RegularGrid::new_cartesian_2d(8, 8);
 /// let horse = CellShape::rect(2, 1).pivot_on_anchor();
 ///
-/// let anchor = GridPosition::new_xy(3, 0);
+/// let anchor = CellPosition::new_xy(3, 0);
 /// let cells = grid.place(anchor, &horse, CartesianRotation::Rot90);
 /// let cells: Option<Vec<_>> = cells.map(Iterator::collect);
-/// assert_eq!(cells, Some(vec![anchor, GridPosition::new_xy(3, 1)]));
+/// assert_eq!(cells, Some(vec![anchor, CellPosition::new_xy(3, 1)]));
 ///
 /// // Its second cell would be below the grid.
 /// assert!(grid.place(anchor, &horse, CartesianRotation::Rot270).is_none());
@@ -321,7 +321,7 @@ fn within<C: CoordinateSystem>(
     radius: i32,
     mut offsets: Vec<GridDelta>,
 ) -> Vec<GridDelta> {
-    let start = GridPosition::default();
+    let start = CellPosition::default();
     offsets.retain(|&offset| system.distance(start, offset) <= radius.unsigned_abs());
     offsets
 }
@@ -337,7 +337,7 @@ fn offset_between<C: CoordinateSystem>(from: GridDelta, to: GridDelta) -> GridDe
     // If `from` is on an odd row, this difference starts from an odd row. `offset_at` converts in
     // the other direction, and moves a whole row by the same number of columns.
     let parity = |delta: i32| u32::from(delta % 2 != 0);
-    let start = GridPosition::new(0, parity(from.dy), parity(from.dz));
+    let start = CellPosition::new(0, parity(from.dy), parity(from.dz));
     let columns = C::default()
         .offset_at(start, difference)
         .dx

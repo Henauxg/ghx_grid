@@ -12,8 +12,9 @@ use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::direction::GridDirection;
 #[cfg(feature = "serde")]
 use ghx_grid::edge_data::EdgeData;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::grid_data::GridData;
-use ghx_grid::position::{GridDelta, GridPosition};
+use ghx_grid::position::{CellPosition, GridDelta};
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::rotation::Rotation;
 
@@ -30,17 +31,18 @@ const DIRECTIONS: [CartesianDirection; 6] = [
 fn indices_follow_x_then_y_then_z() {
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5);
     assert_eq!(grid.cell_count(), 60);
-    assert_eq!(grid.indexes(), 0..60);
-    let mut expected = 0;
+    assert!(grid.indexes().map(CellIndex::get).eq(0..60));
+    assert_eq!(CellIndex::new(7).to_string(), "7");
+    let mut indexes = grid.indexes();
     for z in 0..5 {
         for y in 0..4 {
             for x in 0..3 {
-                let pos = GridPosition::new(x, y, z);
+                let pos = CellPosition::new(x, y, z);
+                let expected = indexes.next().unwrap();
                 assert_eq!(grid.index_from_pos(pos), Some(expected));
                 assert_eq!(grid.index_from_coords(x, y, z), Some(expected));
                 assert_eq!(grid.index_from_pos_unchecked(pos), expected);
                 assert_eq!(grid.pos_from_index(expected), Some(pos));
-                expected += 1;
             }
         }
     }
@@ -50,7 +52,7 @@ fn indices_follow_x_then_y_then_z() {
 fn a_step_stops_at_the_edge() {
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5);
     let step = |x, y, z, direction| {
-        let next = grid.step(GridPosition::new(x, y, z), direction);
+        let next = grid.step(CellPosition::new(x, y, z), direction);
         next.map(|pos| (pos.x, pos.y, pos.z))
     };
     assert_eq!(step(1, 1, 1, CartesianDirection::XForward), Some((2, 1, 1)));
@@ -93,8 +95,8 @@ fn a_step_continues_on_the_other_side_of_a_looping_axis() {
     assert_eq!(looping(&still.clone().looping_x()), [true, false, false]);
     assert_eq!(looping(&still.looping_y()), [false, true, false]);
     let step = |pos, direction| grid.step(pos, direction);
-    let first = GridPosition::new(0, 0, 0);
-    let last = GridPosition::new(2, 3, 4);
+    let first = CellPosition::new(0, 0, 0);
+    let last = CellPosition::new(2, 3, 4);
     assert_eq!(
         step(first, CartesianDirection::XBackward),
         Some((2, 0, 0).into())
@@ -118,10 +120,10 @@ fn a_step_continues_on_the_other_side_of_a_looping_axis() {
 #[test]
 fn several_units_move_as_far() {
     let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
-    let from = GridPosition::new_xy(6, 1);
+    let from = CellPosition::new_xy(6, 1);
     let step_by = |direction, units| {
         let next = grid.step_by(from, direction, units)?;
-        grid.index_from_pos(next)
+        grid.index_from_pos(next).map(CellIndex::get)
     };
     assert_eq!(step_by(CartesianDirection::XForward, 3), Some(9));
     assert_eq!(step_by(CartesianDirection::XForward, -7), Some(15));
@@ -134,7 +136,7 @@ fn several_units_move_as_far() {
 #[test]
 fn a_delta_can_cross_several_axes() {
     let grid = RegularGrid::new_cartesian_3d(4, 4, 4).looping_y();
-    let from = GridPosition::new(1, 1, 1);
+    let from = CellPosition::new(1, 1, 1);
     let next = |dx, dy, dz| grid.offset(from, GridDelta::new(dx, dy, dz));
     assert_eq!(next(2, -2, 1), Some((3, 3, 2).into()));
     assert_eq!(next(3, 0, 0), None);
@@ -144,13 +146,15 @@ fn a_delta_can_cross_several_axes() {
 fn neighbours_are_ordered_by_direction() {
     let grid = RegularGrid::new_cartesian_2d(3, 3).looping_y();
     let mut neighbours = vec![None; grid.directions_count()];
-    grid.neighbours_by_direction(0, &mut neighbours);
-    assert_eq!(neighbours, [Some(1), Some(3), None, Some(6)]);
+    grid.neighbours_by_direction(CellIndex::new(0), &mut neighbours);
+    let expected = [Some(1), Some(3), None, Some(6)];
+    assert_eq!(neighbours, expected.map(|next| next.map(CellIndex::new)));
 
     let grid = RegularGrid::new_cartesian_3d(3, 3, 3);
     let mut neighbours = vec![None; grid.directions_count()];
-    grid.neighbours_by_direction(13, &mut neighbours);
-    assert_eq!(neighbours, [14, 16, 12, 10, 22, 4].map(Some));
+    grid.neighbours_by_direction(CellIndex::new(13), &mut neighbours);
+    let expected = [14, 16, 12, 10, 22, 4];
+    assert_eq!(neighbours, expected.map(|next| Some(CellIndex::new(next))));
 }
 
 #[test]
@@ -185,8 +189,9 @@ fn an_approximate_direction_looks_at_x_first_then_y() {
         Some(CartesianDirection::ZBackward)
     );
     assert_eq!(direction((1, 1, 1), (1, 1, 1)), None);
-    assert_eq!(grid.direction(0, 27), None);
-    assert_eq!(grid.direction(27, 0), None);
+    let (first, outside) = (CellIndex::new(0), CellIndex::new(27));
+    assert_eq!(grid.direction(first, outside), None);
+    assert_eq!(grid.direction(outside, first), None);
 }
 
 #[test]
@@ -213,11 +218,8 @@ fn a_value_is_set_on_a_plane_or_a_line() {
     type Flags = GridData<Cartesian3D, bool, RegularGrid<Cartesian3D>>;
 
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5);
-    let all: Vec<GridPosition> = grid
-        .indexes()
-        .filter_map(|i| grid.pos_from_index(i))
-        .collect();
-    let check = |name: &str, set: &dyn Fn(&mut Flags), is_in: &dyn Fn(&GridPosition) -> bool| {
+    let all: Vec<CellPosition> = grid.positions().collect();
+    let check = |name: &str, set: &dyn Fn(&mut Flags), is_in: &dyn Fn(&CellPosition) -> bool| {
         let mut data = grid.new_grid_data(false);
         set(&mut data);
         let expected: Vec<bool> = all.iter().map(is_in).collect();
@@ -252,7 +254,7 @@ fn a_flood_fill_stops_at_the_walls() {
             }
         }
         let mut changes = 0;
-        let start = GridPosition::new_xy(0, 0);
+        let start = CellPosition::new_xy(0, 0);
         data.flood_fill(
             start,
             |cell| *cell == '.',
@@ -262,7 +264,8 @@ fn a_flood_fill_stops_at_the_walls() {
             },
             None,
         );
-        let filled: HashSet<usize> = grid.indexes().filter(|&i| data[i] == 'o').collect();
+        let filled = data.iter_with_index().filter(|&(_, &cell)| cell == 'o');
+        let filled: HashSet<usize> = filled.map(|(index, _)| index.get()).collect();
         // Each cell is changed once.
         assert_eq!(filled.len(), changes);
         filled
@@ -278,9 +281,9 @@ fn data_starts_with_one_value_everywhere() {
     let mut data = grid.new_grid_data(7);
     assert_eq!(data.iter().copied().collect::<Vec<_>>(), [7; 6]);
     assert!(data.set((1, 2), 1));
-    assert!(data.set(0, 2));
+    assert!(data.set(CellIndex::new(0), 2));
     assert_eq!(data.iter().copied().collect::<Vec<_>>(), [2, 7, 7, 7, 7, 1]);
-    assert_eq!(data.get(GridPosition::new_xy(1, 2)), Some(&1));
+    assert_eq!(data.get(CellPosition::new_xy(1, 2)), Some(&1));
     data.fill(3);
     assert_eq!(data.iter().copied().collect::<Vec<_>>(), [3; 6]);
     assert!(grid.default_grid_data::<u8>().iter().all(|&cell| cell == 0));
@@ -290,7 +293,7 @@ fn data_starts_with_one_value_everywhere() {
 fn a_long_move_goes_around_a_looping_axis_several_times() {
     let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
     let x_after = |x, units| {
-        let from = GridPosition::new_xy(x, 0);
+        let from = CellPosition::new_xy(x, 0);
         let next = grid.step_by(from, CartesianDirection::XForward, units);
         next.map(|pos| pos.x)
     };
@@ -300,7 +303,7 @@ fn a_long_move_goes_around_a_looping_axis_several_times() {
     assert_eq!(x_after(3, i32::MIN), Some(3));
     assert_eq!(x_after(0, i32::MAX), Some(7));
     let backward = |units| {
-        let start = GridPosition::new_xy(0, 0);
+        let start = CellPosition::new_xy(0, 0);
         let next = grid.step_by(start, CartesianDirection::XBackward, units);
         next.map(|pos| pos.x)
     };
@@ -318,7 +321,7 @@ fn a_cell_outside_the_grid_is_not_found() {
     let grid = RegularGrid::new_cartesian_3d(3, 4, 5).looping_x();
     let mut data = grid.new_grid_data(0);
     for (x, y, z) in [(3, 0, 0), (0, 4, 0), (0, 0, 5), (u32::MAX, 0, 0)] {
-        let pos = GridPosition::new(x, y, z);
+        let pos = CellPosition::new(x, y, z);
         assert!(!grid.contains(pos));
         assert_eq!(grid.index_from_pos(pos), None);
         assert_eq!(grid.index_from_coords(x, y, z), None);
@@ -330,21 +333,22 @@ fn a_cell_outside_the_grid_is_not_found() {
             assert_eq!(grid.step(pos, direction), None);
         }
     }
-    assert!(grid.contains(GridPosition::new(2, 3, 4)));
-    assert_eq!(grid.pos_from_index(60), None);
-    assert_eq!(data.get(60), None);
-    assert!(!data.set(60, 1));
-    assert!(data.set(59, 0));
+    assert!(grid.contains(CellPosition::new(2, 3, 4)));
+    let outside = CellIndex::new(60);
+    assert_eq!(grid.pos_from_index(outside), None);
+    assert_eq!(data.get(outside), None);
+    assert!(!data.set(outside, 1));
+    assert!(data.set(CellIndex::new(59), 0));
 
     data.set_all_x(3, 1);
     data.set_all_xy(0, 4, 1);
     data.set_all_yz(0, 5, 1);
     assert!(data.iter().all(|&cell| cell == 0));
 
-    let mut neighbours = [Some(7); 6];
-    grid.neighbours_by_direction(60, &mut neighbours);
+    let mut neighbours = [Some(CellIndex::new(7)); 6];
+    grid.neighbours_by_direction(outside, &mut neighbours);
     assert_eq!(neighbours, [None; 6]);
-    assert_eq!(grid.neighbours(60).count(), 0);
+    assert_eq!(grid.neighbours(outside).count(), 0);
 }
 
 #[test]
@@ -356,10 +360,11 @@ fn a_grid_without_cells_has_no_position() {
     ] {
         let grid = grid.looping_x().looping_y().looping_z();
         assert_eq!(grid.cell_count(), 0);
-        assert_eq!(grid.pos_from_index(0), None);
+        let first = CellIndex::new(0);
+        assert_eq!(grid.pos_from_index(first), None);
         assert_eq!(grid.index_from_coords(0, 0, 0), None);
-        assert_eq!(grid.neighbours(0).count(), 0);
-        let start = GridPosition::default();
+        assert_eq!(grid.neighbours(first).count(), 0);
+        let start = CellPosition::default();
         let along_z = grid.walk(start, CartesianDirection::ZForward);
         assert_eq!(along_z.count(), 0);
         assert_eq!(grid.new_grid_data(1).iter().count(), 0);
@@ -369,22 +374,25 @@ fn a_grid_without_cells_has_no_position() {
 #[test]
 fn neighbours_leave_out_the_directions_without_a_cell() {
     let grid = RegularGrid::new_cartesian_2d(3, 3);
-    let neighbours = |index| grid.neighbours(index).collect::<Vec<_>>();
+    let neighbours = |index| {
+        let neighbours = grid.neighbours(CellIndex::new(index));
+        neighbours.map(CellIndex::get).collect::<Vec<_>>()
+    };
     assert_eq!(neighbours(0), [1, 3]);
     assert_eq!(neighbours(4), [5, 7, 3, 1]);
     assert_eq!(neighbours(8), [7, 5]);
 
     // The buffer is too short for the last two directions.
     let mut buffer = [None; 2];
-    grid.neighbours_by_direction(4, &mut buffer);
-    assert_eq!(buffer, [Some(5), Some(7)]);
+    grid.neighbours_by_direction(CellIndex::new(4), &mut buffer);
+    assert_eq!(buffer, [5, 7].map(|next| Some(CellIndex::new(next))));
 }
 
 #[test]
 fn a_walk_ends_at_the_edge_or_where_it_started() {
     let grid = RegularGrid::new_cartesian_2d(4, 3).looping_x();
     let walk = |x, y, direction| {
-        let cells = grid.walk(GridPosition::new_xy(x, y), direction);
+        let cells = grid.walk(CellPosition::new_xy(x, y), direction);
         cells.map(|pos| (pos.x, pos.y)).collect::<Vec<_>>()
     };
     assert_eq!(walk(1, 0, CartesianDirection::YForward), [(1, 1), (1, 2)]);
@@ -402,9 +410,9 @@ fn a_walk_ends_at_the_edge_or_where_it_started() {
 fn a_distance_can_be_as_long_as_an_i32() {
     let size = i32::MAX.unsigned_abs();
     let grid = RegularGrid::new_cartesian_2d(size, 1);
-    let last = GridPosition::new_xy(size - 1, 0);
-    assert_eq!(grid.distance(GridPosition::default(), last), size - 1);
-    assert_eq!(grid.distance(last, GridPosition::default()), size - 1);
+    let last = CellPosition::new_xy(size - 1, 0);
+    assert_eq!(grid.distance(CellPosition::default(), last), size - 1);
+    assert_eq!(grid.distance(last, CellPosition::default()), size - 1);
 }
 
 #[test]
@@ -416,7 +424,7 @@ fn the_default_rotation_axis_is_z_in_2d_and_y_in_3d() {
 #[test]
 fn an_offset_is_the_same_from_every_cell() {
     let offset = GridDelta::new(1, -2, 3);
-    for anchor in [GridPosition::new(0, 0, 0), GridPosition::new(4, 5, 6)] {
+    for anchor in [CellPosition::new(0, 0, 0), CellPosition::new(4, 5, 6)] {
         assert_eq!(Cartesian2D.offset_at(anchor, offset), offset);
         assert_eq!(Cartesian3D.offset_at(anchor, offset), offset);
     }
@@ -427,7 +435,7 @@ fn an_offset_is_the_same_from_every_cell() {
 
 #[test]
 fn a_rotation_follows_the_directions_around_its_axis() {
-    let origin = GridPosition::default();
+    let origin = CellPosition::default();
     let offset = |direction, units| Cartesian3D.delta(origin, direction, units);
     for axis in DIRECTIONS {
         let basis = axis.rotation_basis();
@@ -486,11 +494,13 @@ fn quarter_turns_add_up() {
 fn data_gives_access_to_all_its_values() {
     let grid = RegularGrid::new_cartesian_2d(2, 2);
     let mut data = grid.default_grid_data::<u8>();
-    data[3] = 4;
+    let last = CellIndex::new(3);
+    data[last] = 4;
     data.as_mut_slice()[0] = 1;
-    assert_eq!(data[3], 4);
+    assert_eq!(data[last], 4);
     assert_eq!(data.as_slice(), [1, 0, 0, 4]);
-    assert_eq!(data.indexes(), 0..4);
+    assert!(data.indexes().map(CellIndex::get).eq(0..4));
+    assert_eq!(data.iter_with_index().last(), Some((last, &4)));
     for value in &mut data {
         *value *= 2;
     }
@@ -509,7 +519,7 @@ fn data_gives_access_to_all_its_values() {
 #[test]
 fn data_needs_one_value_for_each_cell() {
     let grid = RegularGrid::new_cartesian_2d(2, 2);
-    let doubled = GridData::from_fn(grid.clone(), |index| index * 2);
+    let doubled = GridData::from_fn(grid.clone(), |index| index.get() * 2);
     assert_eq!(doubled.as_slice(), [0, 2, 4, 6]);
     let new = |values: &[i32]| GridData::try_new(grid.clone(), values.to_vec());
     assert_eq!(new(&[1, 2, 3, 4]).unwrap().get((0, 1)), Some(&3));
@@ -523,13 +533,13 @@ fn data_needs_one_value_for_each_cell() {
 #[should_panic(expected = "index out of bounds")]
 fn an_index_outside_the_grid_panics() {
     let data = RegularGrid::new_cartesian_2d(2, 2).new_grid_data(0);
-    let _ = data[4];
+    let _ = data[CellIndex::new(4)];
 }
 
 #[test]
 fn a_flood_fill_that_starts_outside_the_grid_changes_nothing() {
     let mut data = RegularGrid::new_cartesian_2d(2, 2).new_grid_data(0);
-    let mut queue = VecDeque::from([GridPosition::new_xy(0, 0)]);
+    let mut queue = VecDeque::from([CellPosition::new_xy(0, 0)]);
     data.flood_fill(
         (2, 0),
         |&cell| cell == 0,
@@ -545,7 +555,7 @@ fn a_flood_fill_that_starts_outside_the_grid_changes_nothing() {
 fn data_is_read_back_from_json() {
     let grid = RegularGrid::new_cartesian_2d(2, 2).looping_x();
     let mut data = grid.new_grid_data(CartesianDirection::XForward);
-    data[3] = CartesianDirection::YBackward;
+    data[CellIndex::new(3)] = CartesianDirection::YBackward;
     let json = serde_json::to_string(&data).unwrap();
     let read: GridData<Cartesian2D, CartesianDirection, RegularGrid<Cartesian2D>> =
         serde_json::from_str(&json).unwrap();
@@ -628,7 +638,7 @@ fn the_saved_format_does_not_change() {
     );
     check_json(data.grid(), grid);
     check_json(&data, &format!(r#"{{"grid":{grid},"data":[7,7]}}"#));
-    check_json(&GridPosition::new(1, 2, 3), r#"{"x":1,"y":2,"z":3}"#);
+    check_json(&CellPosition::new(1, 2, 3), r#"{"x":1,"y":2,"z":3}"#);
     check_json(&GridDelta::new(1, -2, 3), r#"{"dx":1,"dy":-2,"dz":3}"#);
     check_json(
         &DIRECTIONS,

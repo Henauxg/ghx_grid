@@ -2,7 +2,7 @@
 
 use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::direction::GridDirection;
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 use crate::regular_grid::{OddRowCountError, RegularGrid};
 use crate::rotation::Rotation;
 
@@ -47,11 +47,11 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// In some systems, it depends on `from`. `i32::MIN` has no opposite, so a move by `i32::MIN`
     /// units can end one cell too early.
     #[must_use]
-    fn delta(&self, from: GridPosition, direction: Self::Direction, units: i32) -> GridDelta;
+    fn delta(&self, from: CellPosition, direction: Self::Direction, units: i32) -> GridDelta;
 
     /// Returns the number of steps needed to move by `delta` from `from`, without obstacles.
     #[must_use]
-    fn distance(&self, from: GridPosition, delta: GridDelta) -> u32;
+    fn distance(&self, from: CellPosition, delta: GridDelta) -> u32;
 
     /// Returns how the cells of a layer fit together.
     #[must_use]
@@ -60,7 +60,7 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// Returns the exact difference between the centre of the cell `from` and the centre of the
     /// cell at `delta` from it.
     #[must_use]
-    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset;
+    fn exact_offset(&self, from: CellPosition, delta: GridDelta) -> ExactOffset;
 
     /// Turns `offset` around `axis`, counter-clockwise when seen from the side that `axis` points
     /// to. It does not change if `axis` has an empty
@@ -79,5 +79,5 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// Converts an offset that starts from a cell on an even row into the same offset from
     /// `anchor`.
     #[must_use]
-    fn offset_at(&self, anchor: GridPosition, offset: GridDelta) -> GridDelta;
+    fn offset_at(&self, anchor: CellPosition, offset: GridDelta) -> GridDelta;
 }

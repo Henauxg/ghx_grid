@@ -9,7 +9,7 @@ use std::mem;
 use super::direction::HexDirection;
 use super::rotation::HexRotation;
 use crate::cell_geometry::ExactOffset;
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 
 /// The axis along which the rows follow each other. The layers use the other one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,7 @@ impl RowAxis {
     #[inline]
     pub(super) fn delta(
         self,
-        from: GridPosition,
+        from: CellPosition,
         direction: HexDirection,
         units: i32,
     ) -> GridDelta {
@@ -62,14 +62,14 @@ impl RowAxis {
     }
 
     #[inline]
-    pub(super) fn distance(self, from: GridPosition, delta: GridDelta) -> u32 {
+    pub(super) fn distance(self, from: CellPosition, delta: GridDelta) -> u32 {
         let AxialDelta { q, r, layer } = self.axial_delta(self.is_odd_row(from), delta);
         let on_layer = q.abs().max(r.abs()).max((q + r).abs());
         u32::try_from(on_layer + layer.abs()).unwrap_or(u32::MAX)
     }
 
     #[inline]
-    pub(super) fn exact_offset(self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+    pub(super) fn exact_offset(self, from: CellPosition, delta: GridDelta) -> ExactOffset {
         let AxialDelta { q, r, layer } = self.axial_delta(self.is_odd_row(from), delta);
         ExactOffset::new(2 * q + r, 3 * r, 2 * layer)
     }
@@ -101,7 +101,7 @@ impl RowAxis {
     }
 
     #[inline]
-    pub(super) fn offset_at(self, anchor: GridPosition, offset: GridDelta) -> GridDelta {
+    pub(super) fn offset_at(self, anchor: CellPosition, offset: GridDelta) -> GridDelta {
         self.grid_delta(
             self.is_odd_row(anchor),
             self.axial_delta(/* is_from_odd_row */ false, offset),
@@ -111,7 +111,7 @@ impl RowAxis {
     /// Swaps Y and Z in 3D, so that the rows are on Y in both systems. A second call swaps them
     /// back.
     #[inline]
-    pub(super) fn swap_rows(self, mut pos: GridPosition) -> GridPosition {
+    pub(super) fn swap_rows(self, mut pos: CellPosition) -> CellPosition {
         if self == Self::Z {
             mem::swap(&mut pos.y, &mut pos.z);
         }
@@ -119,7 +119,7 @@ impl RowAxis {
     }
 
     #[inline]
-    fn is_odd_row(self, pos: GridPosition) -> bool {
+    fn is_odd_row(self, pos: CellPosition) -> bool {
         self.swap_rows(pos).y % 2 == 1
     }
 

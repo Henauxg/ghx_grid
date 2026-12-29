@@ -7,7 +7,7 @@ use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::coordinate_system::CoordinateSystem;
 use crate::line_walk::{CellOnWay, LineWalk, Step, STEPS_COUNT};
 use crate::obstacles::Obstacles;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::sight::LinesOfSight;
 use crate::viewpoint::Viewpoint;
 
@@ -79,7 +79,7 @@ struct OutwardPaths<D> {
 /// A cell that a path has reached.
 #[derive(Clone, Copy)]
 struct ReachedCell {
-    pos: GridPosition,
+    pos: CellPosition,
     /// The way to its centre from the start of the paths.
     way: ExactOffset,
     /// Its place in the box.

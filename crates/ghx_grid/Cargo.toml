@@ -1,6 +1,6 @@
 [package]
 name = "ghx_grid"
-version = "0.11.0"
+version = "0.12.0"
 description = "Structures and utilities for 2D and 3D grids, square or hex"
 repository = "https://github.com/Henauxg/ghx_grid"
 documentation = "https://docs.rs/ghx_grid"

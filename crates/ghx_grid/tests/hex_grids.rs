@@ -5,11 +5,12 @@
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::direction::GridDirection;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::hex::axial_position::AxialPosition;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D, HexCoordinates};
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::hex::rotation::HexRotation;
-use ghx_grid::position::{GridDelta, GridPosition};
+use ghx_grid::position::{CellPosition, GridDelta};
 use ghx_grid::regular_grid::{OddRowCountError, RegularGrid};
 use ghx_grid::rotation::{GridRotation, Rotation};
 
@@ -17,7 +18,7 @@ use ghx_grid::rotation::{GridRotation, Rotation};
 const ROW_HEIGHT: f32 = 0.866_025_4;
 
 /// Returns the centre of a cell that is 1 wide, in right-handed coordinates.
-fn centre_2d(pos: GridPosition) -> [f32; 3] {
+fn centre_2d(pos: CellPosition) -> [f32; 3] {
     let shift = (pos.y % 2) as f32 / 2.0;
     [
         pos.x as f32 + shift,
@@ -26,8 +27,8 @@ fn centre_2d(pos: GridPosition) -> [f32; 3] {
     ]
 }
 
-fn centre_3d(pos: GridPosition) -> [f32; 3] {
-    let [x, y, z] = centre_2d(GridPosition::new(pos.x, pos.z, pos.y));
+fn centre_3d(pos: CellPosition) -> [f32; 3] {
+    let [x, y, z] = centre_2d(CellPosition::new(pos.x, pos.z, pos.y));
     [x, z, y]
 }
 
@@ -55,8 +56,8 @@ fn assert_near(point: [f32; 3], expected: [f32; 3]) {
     assert!(is_near, "{point:?} is not {expected:?}");
 }
 
-fn moved(from: GridPosition, delta: GridDelta) -> GridPosition {
-    GridPosition {
+fn moved(from: CellPosition, delta: GridDelta) -> CellPosition {
+    CellPosition {
         x: from.x.checked_add_signed(delta.dx).unwrap(),
         y: from.y.checked_add_signed(delta.dy).unwrap(),
         z: from.z.checked_add_signed(delta.dz).unwrap(),
@@ -67,8 +68,8 @@ fn moved(from: GridPosition, delta: GridDelta) -> GridPosition {
 fn each_side_points_60_degrees_further() {
     for (row, layer) in [(4, 1), (5, 1)] {
         let (in_2d, in_3d) = (
-            GridPosition::new(4, row, 0),
-            GridPosition::new(4, layer, row),
+            CellPosition::new(4, row, 0),
+            CellPosition::new(4, layer, row),
         );
         for (&side, &rotation) in Hex2D.directions().iter().zip(HexRotation::ALL) {
             let to = moved(in_2d, Hex2D.delta(in_2d, side, 1));
@@ -80,22 +81,22 @@ fn each_side_points_60_degrees_further() {
             assert_near(offset_between(centre_3d(in_3d), centre_3d(to)), expected);
         }
         let up = moved(in_3d, Hex3D.delta(in_3d, HexDirection::Up, 1));
-        assert_eq!(up, GridPosition::new(4, layer + 1, row));
+        assert_eq!(up, CellPosition::new(4, layer + 1, row));
         let down = moved(in_3d, Hex3D.delta(in_3d, HexDirection::Down, 1));
-        assert_eq!(down, GridPosition::new(4, layer - 1, row));
+        assert_eq!(down, CellPosition::new(4, layer - 1, row));
     }
 }
 
 /// Returns where an offset leads in the world, from a cell in the middle of a 2D grid.
 fn world_offset_2d(row: u32, offset: GridDelta) -> [f32; 3] {
-    let anchor = GridPosition::new(20, row, 20);
+    let anchor = CellPosition::new(20, row, 20);
     let to = moved(anchor, Hex2D.offset_at(anchor, offset));
     offset_between(centre_2d(anchor), centre_2d(to))
 }
 
 /// Returns where an offset leads in the world, from a cell in the middle of a 3D grid.
 fn world_offset_3d(row: u32, offset: GridDelta) -> [f32; 3] {
-    let anchor = GridPosition::new(20, 20, row);
+    let anchor = CellPosition::new(20, 20, row);
     let to = moved(anchor, Hex3D.offset_at(anchor, offset));
     offset_between(centre_3d(anchor), centre_3d(to))
 }
@@ -111,7 +112,7 @@ fn an_offset_has_the_same_shape_on_odd_and_even_rows() {
     for offset in small_offsets() {
         assert_near(world_offset_2d(21, offset), world_offset_2d(20, offset));
         assert_near(world_offset_3d(21, offset), world_offset_3d(20, offset));
-        let anchor = GridPosition::new(20, 20, 20);
+        let anchor = CellPosition::new(20, 20, 20);
         assert_eq!(Hex2D.offset_at(anchor, offset), offset);
         assert_eq!(Hex3D.offset_at(anchor, offset), offset);
     }
@@ -140,7 +141,7 @@ fn an_offset_turns_as_in_the_world() {
 
 #[test]
 fn a_rotation_follows_the_directions_around_its_axis() {
-    let origin = GridPosition::default();
+    let origin = CellPosition::default();
     for axis in [HexDirection::Up, HexDirection::Down] {
         let basis = axis.rotation_basis();
         assert_eq!(basis.len(), 6);
@@ -177,14 +178,20 @@ fn directions_are_listed_by_index() {
 fn neighbours_depend_on_the_parity_of_the_row() {
     // Rows of 4 cells. The odd rows are shifted to the right.
     let grid = RegularGrid::new_hex_2d(4, 4);
-    let neighbours = |index| grid.neighbours(index).collect::<Vec<_>>();
+    let neighbours = |index| {
+        let neighbours = grid.neighbours(CellIndex::new(index));
+        neighbours.map(CellIndex::get).collect::<Vec<_>>()
+    };
     assert_eq!(neighbours(5), [6, 10, 9, 4, 1, 2]);
     assert_eq!(neighbours(9), [10, 13, 12, 8, 4, 5]);
     assert_eq!(neighbours(0), [1, 4]);
 
     // Around the top and the bottom edge, and the left and right one.
     let grid = grid.looping_x().looping_y().unwrap();
-    let neighbours = |index| grid.neighbours(index).collect::<Vec<_>>();
+    let neighbours = |index| {
+        let neighbours = grid.neighbours(CellIndex::new(index));
+        neighbours.map(CellIndex::get).collect::<Vec<_>>()
+    };
     assert_eq!(neighbours(0), [1, 4, 7, 3, 15, 12]);
 
     // In 3D, the next row is lower.
@@ -211,10 +218,7 @@ fn a_step_always_adds_the_same_axial_coordinates() {
     fn check<C: HexCoordinates>(system: C, grid: &RegularGrid<C>) {
         for &direction in system.directions() {
             let mut steps = Vec::new();
-            let positions = grid
-                .indexes()
-                .filter_map(|index| grid.pos_from_index(index));
-            for from in positions {
+            for from in grid.positions() {
                 let axial = system.axial_from_pos(from);
                 assert_eq!(system.pos_from_axial(axial), Some(from));
                 if let Some(to) = grid.step(from, direction) {
@@ -229,9 +233,9 @@ fn a_step_always_adds_the_same_axial_coordinates() {
     check(Hex2D, &RegularGrid::new_hex_2d(5, 6));
     check(Hex3D, &RegularGrid::new_hex_3d(5, 3, 6));
 
-    let axial = Hex2D.axial_from_pos(GridPosition::new(0, 5, 0));
+    let axial = Hex2D.axial_from_pos(CellPosition::new(0, 5, 0));
     assert_eq!(axial, AxialPosition::new(-2, 5, 0));
-    let axial = Hex3D.axial_from_pos(GridPosition::new(3, 7, 4));
+    let axial = Hex3D.axial_from_pos(CellPosition::new(3, 7, 4));
     assert_eq!(axial, AxialPosition::new(1, 4, 7));
     for (q, r, layer) in [(-1, 1, 0), (0, -1, 0), (0, 0, -1)] {
         let axial = AxialPosition::new(q, r, layer);
@@ -254,10 +258,10 @@ fn an_odd_number_of_rows_cannot_loop() {
 fn extreme_values_do_not_overflow() {
     let size = i32::MAX.unsigned_abs() - 1;
     let grid = RegularGrid::new_hex_2d(size, 1).looping_x();
-    let last = GridPosition::new_xy(size - 1, 0);
-    assert_eq!(grid.distance(GridPosition::default(), last), 1);
+    let last = CellPosition::new_xy(size - 1, 0);
+    assert_eq!(grid.distance(CellPosition::default(), last), 1);
     let limits = GridDelta::new(i32::MIN, i32::MIN, i32::MIN);
-    let corner = GridPosition::new(u32::MAX, u32::MAX, u32::MAX);
+    let corner = CellPosition::new(u32::MAX, u32::MAX, u32::MAX);
     for &direction in Hex3D.directions() {
         for units in [i32::MIN, i32::MAX] {
             let there = Hex3D.delta(corner, direction, units);
@@ -271,7 +275,7 @@ fn extreme_values_do_not_overflow() {
     let axial = Hex3D.axial_from_pos(corner);
     assert_eq!(axial, AxialPosition::new(i32::MAX, i32::MAX, i32::MAX));
     let max = i32::MAX.unsigned_abs();
-    let pos = GridPosition::new(max + max / 2, max, max);
+    let pos = CellPosition::new(max + max / 2, max, max);
     assert_eq!(Hex3D.pos_from_axial(axial), Some(pos));
 }
 

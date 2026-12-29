@@ -13,7 +13,7 @@ use bevy::transform::components::GlobalTransform;
 use ghx_grid::cell_geometry::Tiling;
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::layout::{GridLayout, HexTop};
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 /// Draws the view of a grid for a `Camera3d`.
@@ -198,7 +198,7 @@ pub fn draw_debug_grids_2d<C: CoordinateSystem>(
 /// Returns the difference between the centres of a cell and of the one above it.
 pub(super) fn layer_offset<C: CoordinateSystem>(layout: &GridLayout) -> Vec3 {
     let system = C::default();
-    let cell = GridPosition::default();
+    let cell = CellPosition::default();
     layout
         .offset::<C>(cell, system.delta(cell, system.up(), 1))
         .into()
@@ -227,7 +227,7 @@ impl<C: CoordinateSystem> HexLayer<C> {
     fn new(grid: &RegularGrid<C>, layout: GridLayout) -> Self {
         let system = grid.coord_system().clone();
         let (size_x, size_y, size_z) = (grid.size_x(), grid.size_y(), grid.size_z());
-        let up = system.delta(GridPosition::default(), system.up(), 1);
+        let up = system.delta(CellPosition::default(), system.up(), 1);
         let (layer_count, grid) = if up.dy == 0 {
             (size_z, RegularGrid::new(size_x, size_y, 1, system))
         } else {
@@ -252,9 +252,7 @@ impl<C: CoordinateSystem> HexLayer<C> {
 
     /// Returns the sides of every cell. A side between two cells is only returned once.
     fn sides(&self) -> impl Iterator<Item = HexSide> + '_ {
-        let indexes = self.grid.indexes();
-        let cells = indexes.filter_map(|index| self.grid.pos_from_index(index));
-        cells.flat_map(move |cell| {
+        self.grid.positions().flat_map(move |cell| {
             let centre = Vec3::from(self.layout.cell_centre(&self.grid, cell));
             let directions = self.grid.coord_system().directions().iter();
             let sides = directions.zip(&self.side_corners).enumerate();

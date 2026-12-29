@@ -59,6 +59,7 @@ let translation: Vec3 = view.layout().cell_centre(&grid, (3, 0, 5).into()).into(
 
 | **bevy_ghx_grid** | **ghx_grid** | **bevy** |
 | :---------------- | :----------- | :------- |
+| 0.12              | 0.12         | 0.20     |
 | 0.11              | 0.11         | 0.20     |
 | 0.10              | 0.10         | 0.20     |
 | 0.9               | 0.9          | 0.19     |

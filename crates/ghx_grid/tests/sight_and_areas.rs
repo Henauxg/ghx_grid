@@ -17,7 +17,7 @@ use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::metric::{Diagonals, Metric};
 use ghx_grid::obstacles::Obstacles;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::sight;
 
@@ -38,17 +38,17 @@ const MARGIN: f64 = 1e-9;
 
 /// Where the centres of the cells are. A cell is 1 wide.
 trait World: CoordinateSystem {
-    fn point(cell: GridPosition) -> [f64; 3];
+    fn point(cell: CellPosition) -> [f64; 3];
 }
 
 impl World for Cartesian2D {
-    fn point(cell: GridPosition) -> [f64; 3] {
+    fn point(cell: CellPosition) -> [f64; 3] {
         [cell.x, cell.y, cell.z].map(f64::from)
     }
 }
 
 impl World for Cartesian3D {
-    fn point(cell: GridPosition) -> [f64; 3] {
+    fn point(cell: CellPosition) -> [f64; 3] {
         [cell.x, cell.y, cell.z].map(f64::from)
     }
 }
@@ -64,13 +64,13 @@ fn hex_point(column: u32, row: u32, layer: u32) -> [f64; 3] {
 }
 
 impl World for Hex2D {
-    fn point(cell: GridPosition) -> [f64; 3] {
+    fn point(cell: CellPosition) -> [f64; 3] {
         hex_point(cell.x, cell.y, cell.z)
     }
 }
 
 impl World for Hex3D {
-    fn point(cell: GridPosition) -> [f64; 3] {
+    fn point(cell: CellPosition) -> [f64; 3] {
         hex_point(cell.x, cell.z, cell.y)
     }
 }
@@ -87,13 +87,11 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     dot(minus(a, b), minus(a, b)).sqrt()
 }
 
-fn positions<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<GridPosition> {
-    grid.indexes()
-        .filter_map(|index| grid.pos_from_index(index))
-        .collect()
+fn positions<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<CellPosition> {
+    grid.positions().collect()
 }
 
-fn set(cells: impl IntoIterator<Item = GridPosition>) -> CellSet {
+fn set(cells: impl IntoIterator<Item = CellPosition>) -> CellSet {
     cells
         .into_iter()
         .map(|cell| (cell.x, cell.y, cell.z))
@@ -139,11 +137,11 @@ impl<C: CoordinateSystem> Obstacles for Dungeon<C> {
         self.is_pillar.grid()
     }
 
-    fn blocks_cell(&self, cell: GridPosition) -> bool {
+    fn blocks_cell(&self, cell: CellPosition) -> bool {
         self.is_pillar.blocks_cell(cell)
     }
 
-    fn blocks_edge(&self, cell: GridPosition, direction: C::Direction) -> bool {
+    fn blocks_edge(&self, cell: CellPosition, direction: C::Direction) -> bool {
         self.is_wall.blocks_edge(cell, direction)
     }
 }
@@ -196,12 +194,12 @@ macro_rules! on_each_kind_of_loop {
 /// Each point of a line belongs to the closest cells. Returns the cells that contain a part of the
 /// line, and those that are the only closest cell of at least one point.
 fn sampled_line<C: World>(
-    cells: &[GridPosition],
+    cells: &[CellPosition],
     from: [f64; 3],
     to: [f64; 3],
 ) -> (CellSet, CellSet) {
     const SAMPLES: u32 = 199;
-    let mut owners: Vec<Vec<GridPosition>> = Vec::new();
+    let mut owners: Vec<Vec<CellPosition>> = Vec::new();
     for sample in 0..=SAMPLES {
         let part = f64::from(sample) / f64::from(SAMPLES);
         let point = [0, 1, 2].map(|axis| from[axis] + part * (to[axis] - from[axis]));
@@ -232,7 +230,7 @@ fn a_line_crosses_the_cells_that_are_closest_to_it() {
                 assert_eq!(set(line.iter().copied()), crossed, "{from} to {to}");
                 assert_eq!(line.len(), crossed.len(), "no cell twice");
                 assert_eq!((line.first(), line.last()), (Some(&from), Some(&to)));
-                let progress = |cell: &GridPosition| {
+                let progress = |cell: &CellPosition| {
                     let direction = minus(C::point(to), C::point(from));
                     dot(minus(C::point(*cell), C::point(from)), direction)
                 };
@@ -314,7 +312,7 @@ fn a_line_through_a_corner_needs_one_free_side() {
 fn a_floor_blocks_the_view_between_layers() {
     let grid = RegularGrid::new_hex_3d(3, 2, 3);
     let mut is_floor = EdgeData::new(grid, false);
-    let (below, above) = (GridPosition::new(1, 0, 1), GridPosition::new(1, 1, 1));
+    let (below, above) = (CellPosition::new(1, 0, 1), CellPosition::new(1, 1, 1));
     assert!(sight::has_line_of_sight(&is_floor, below, above));
     assert!(is_floor.set(below, HexDirection::Up, true));
     assert!(!sight::has_line_of_sight(&is_floor, below, above));
@@ -324,8 +322,8 @@ fn a_floor_blocks_the_view_between_layers() {
 #[test]
 fn a_line_goes_the_shortest_way() {
     let grid = RegularGrid::new_cartesian_2d(8, 3).looping_x();
-    let (from, to) = (GridPosition::new_xy(1, 0), GridPosition::new_xy(6, 0));
-    let expected = [(1, 0), (0, 0), (7, 0), (6, 0)].map(GridPosition::from);
+    let (from, to) = (CellPosition::new_xy(1, 0), CellPosition::new_xy(6, 0));
+    let expected = [(1, 0), (0, 0), (7, 0), (6, 0)].map(CellPosition::from);
     assert!(sight::line(&grid, from, to).eq(expected));
     let mut is_pillar = grid.new_grid_data(false);
     assert!(is_pillar.set((3, 0), true));
@@ -388,7 +386,7 @@ fn exact_offsets_stop_at_their_limits() {
 #[test]
 fn nothing_is_seen_outside_the_grid() {
     let grid = RegularGrid::new_cartesian_2d(3, 3);
-    let (inside, outside) = (GridPosition::new_xy(1, 1), GridPosition::new_xy(3, 1));
+    let (inside, outside) = (CellPosition::new_xy(1, 1), CellPosition::new_xy(3, 1));
     for (from, to) in [(inside, outside), (outside, inside), (outside, outside)] {
         assert!(!sight::has_line_of_sight(&grid, from, to));
         assert!(sight::line(&grid, from, to).next().is_none());
@@ -476,20 +474,20 @@ fn contains_and_cells_agree() {
 fn the_cells_of_an_area_around_a_looping_axis_are_in_order() {
     let grid = RegularGrid::new_cartesian_2d(10, 10).looping_x();
     let cells = [(0, 0), (1, 0), (9, 0), (0, 1), (1, 1), (9, 1)];
-    let cells = cells.map(GridPosition::from);
+    let cells = cells.map(CellPosition::from);
     for spread in SPREADS {
         let ball = Area::ball((0, 0), 1, Metric::new(Diagonals::One));
         assert!(ball.with_spread(spread).cells(&grid).eq(cells));
     }
     // The second cell of this body comes before the first one.
     let body = Area::ball(
-        AreaOrigin::body([(1, 0), (0, 0)].map(GridPosition::from)),
+        AreaOrigin::body([(1, 0), (0, 0)].map(CellPosition::from)),
         0,
         Metric::new(Diagonals::One),
     );
     assert!(body
         .cells(&grid)
-        .eq([(0, 0), (1, 0)].map(GridPosition::from)));
+        .eq([(0, 0), (1, 0)].map(CellPosition::from)));
 }
 
 #[test]
@@ -556,7 +554,7 @@ fn an_area_that_goes_around_corners_reaches_more_cells() {
                 assert!(seen.is_subset(&around) && around.is_subset(&all));
                 assert_eq!(all, set(ball.cells(grid)));
                 let ring = Area::ring(origin, 2, 3, metric);
-                let is_in_ring = |cell: &GridPosition| metric.distance(grid, origin, *cell) >= 2;
+                let is_in_ring = |cell: &CellPosition| metric.distance(grid, origin, *cell) >= 2;
                 let around_ball = ball.clone().with_spread(Spread::AroundCorners);
                 assert_eq!(
                     set(ring.with_spread(Spread::AroundCorners).cells(&map)),
@@ -616,7 +614,7 @@ fn an_area_goes_around_a_corner_but_not_through_a_closed_room() {
         assert!(is_wall.set((2, y), CartesianDirection::XForward, true));
     }
     let explosion = Area::ball((2, 2), 3, Metric::new(Diagonals::One));
-    let behind_wall = GridPosition::new_xy(3, 0);
+    let behind_wall = CellPosition::new_xy(3, 0);
     assert!(explosion.contains(&is_wall, behind_wall));
     let seen = explosion.clone().with_spread(Spread::InSight);
     assert!(!seen.contains(&is_wall, behind_wall));
@@ -645,12 +643,12 @@ impl Obstacles for CountingMap {
         self.cells.grid()
     }
 
-    fn blocks_cell(&self, cell: GridPosition) -> bool {
+    fn blocks_cell(&self, cell: CellPosition) -> bool {
         self.questions.set(self.questions.get() + 1);
         self.cells.blocks_cell(cell)
     }
 
-    fn blocks_edge(&self, cell: GridPosition, direction: CartesianDirection) -> bool {
+    fn blocks_edge(&self, cell: CellPosition, direction: CartesianDirection) -> bool {
         self.cells.blocks_edge(cell, direction)
     }
 }
@@ -658,7 +656,7 @@ impl Obstacles for CountingMap {
 #[test]
 fn only_a_hidden_cell_needs_a_search_around_corners() {
     let grid = RegularGrid::new_cartesian_2d(21, 21);
-    let is_pillar = |cell: GridPosition| cell.x == 12 && (8..=12).contains(&cell.y);
+    let is_pillar = |cell: CellPosition| cell.x == 12 && (8..=12).contains(&cell.y);
     let map = CountingMap {
         cells: GridData::from_fn(grid.clone(), |index| {
             grid.pos_from_index(index).is_some_and(is_pillar)
@@ -667,10 +665,10 @@ fn only_a_hidden_cell_needs_a_search_around_corners() {
     };
     let metric = Metric::new(Diagonals::One);
     let ball = Area::ball((10, 10), 8, metric).with_spread(Spread::AroundCorners);
-    let hidden = GridPosition::new_xy(14, 10);
-    let visible = GridPosition::new_xy(10, 12);
+    let hidden = CellPosition::new_xy(14, 10);
+    let visible = CellPosition::new_xy(10, 12);
     let caster = Area::ball((10, 10), 0, metric);
-    let around = |area: &Area, body: &[GridPosition]| {
+    let around = |area: &Area, body: &[CellPosition]| {
         map.questions.set(0);
         let is_touched = area.touches(&map, body.iter().copied());
         (is_touched, map.questions.get())
@@ -700,7 +698,7 @@ fn cones_and_lines_have_the_right_size() {
                 for length in [1, 3] {
                     let direction = minus(C::point(towards), C::point(origin));
                     // Returns how far a cell is along the direction, and beside it.
-                    let aim = |cell: GridPosition| {
+                    let aim = |cell: CellPosition| {
                         let offset = minus(C::point(cell), C::point(origin));
                         let forward = dot(offset, direction) / dot(direction, direction).sqrt();
                         let squared_sideways = dot(offset, offset) - forward * forward;
@@ -747,14 +745,14 @@ fn a_cone_on_a_looping_grid_goes_through_copies_of_the_map() {
                 *is_pillar.get((cell.x % size_x, cell.y % size_y)).unwrap()
             });
             for start in positions(looping) {
-                let middle = GridPosition::new_xy(start.x + size_x, start.y + size_y);
+                let middle = CellPosition::new_xy(start.x + size_x, start.y + size_y);
                 for (dx, dy) in [(1, 0), (1, 2), (0, 1), (-1, 2), (-1, 0), (-1, -2), (0, -1)] {
-                    let towards = GridPosition::new_xy(
+                    let towards = CellPosition::new_xy(
                         middle.x.strict_add_signed(dx),
                         middle.y.strict_add_signed(dy),
                     );
                     let first =
-                        |cell: GridPosition| GridPosition::new_xy(cell.x % size_x, cell.y % size_y);
+                        |cell: CellPosition| CellPosition::new_xy(cell.x % size_x, cell.y % size_y);
                     let areas = |start, towards| {
                         [
                             Area::cone(start, towards, 5),
@@ -857,7 +855,7 @@ fn a_corner_is_between_the_cells_around_it() {
         .all(|cell| cone.contains(&(cell.y, cell.x).into())));
 
     let grid = RegularGrid::new_hex_3d(5, 2, 5);
-    let cell = GridPosition::new(2, 0, 2);
+    let cell = CellPosition::new(2, 0, 2);
     let corner = AreaOrigin::corner(&grid, cell, HexDirection::Side1, HexDirection::Side0).unwrap();
     let expected = [
         Some(cell),
@@ -922,8 +920,8 @@ fn a_corner_sees_like_a_point() {
 fn extreme_values_do_not_overflow() {
     let grid = RegularGrid::new_cartesian_2d(i32::MAX as u32, 2);
     let (start, end) = (
-        GridPosition::new_xy(0, 0),
-        GridPosition::new_xy(i32::MAX as u32 - 1, 1),
+        CellPosition::new_xy(0, 0),
+        CellPosition::new_xy(i32::MAX as u32 - 1, 1),
     );
     for diagonals in DIAGONALS {
         let metric = Metric::new(diagonals);

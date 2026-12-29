@@ -11,10 +11,10 @@ use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::cell_shape::CellShape;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::grid_data::GridData;
 use ghx_grid::pathfinding::{self, Movement, Path};
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 type Map<C, T> = GridData<C, T, RegularGrid<C>>;
@@ -47,8 +47,8 @@ impl<C: CoordinateSystem> Walker<C> {
 
     /// Finds the cost from `from` to each cell with the Bellman-Ford algorithm: it tries the moves
     /// from every cell until no cost changes.
-    fn all_costs(&self, from: GridIndex) -> Vec<Option<u32>> {
-        let mut found = vec![None; self.costs.grid().cell_count()];
+    fn all_costs(&self, from: CellIndex) -> Map<C, Option<u32>> {
+        let mut found = self.costs.grid().new_grid_data(None);
         found[from] = Some(0);
         let mut has_changed = true;
         while has_changed {
@@ -68,23 +68,23 @@ impl<C: CoordinateSystem> Walker<C> {
 }
 
 impl<C: CoordinateSystem> Movement for Walker<C> {
-    type State = GridIndex;
+    type State = CellIndex;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
+    fn cell(&self, state: CellIndex) -> CellIndex {
         state
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
         let neighbours = self.costs.grid().neighbours(from);
         neighbours.filter_map(|cell| Some((cell, self.costs[cell]?)))
     }
 
-    fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
         distance(self.costs.grid(), from, to)
     }
 }
 
-fn distance<C: CoordinateSystem>(grid: &RegularGrid<C>, from: GridIndex, to: GridIndex) -> u32 {
+fn distance<C: CoordinateSystem>(grid: &RegularGrid<C>, from: CellIndex, to: CellIndex) -> u32 {
     let from = grid.pos_from_index(from).unwrap();
     grid.distance(from, grid.pos_from_index(to).unwrap())
 }
@@ -105,7 +105,7 @@ fn check_path<M: Movement>(movement: &M, path: &Path<M::State>, from: M::State) 
 fn every_search_finds_the_cheapest_paths_on_random_maps() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>, seed: &mut u64) {
         let walker = Walker::random(grid, seed);
-        let from = next_random(seed) as usize % grid.cell_count();
+        let from = CellIndex::new(next_random(seed) as usize % grid.cell_count());
         let costs = walker.all_costs(from);
 
         for to in grid.indexes() {
@@ -140,7 +140,7 @@ fn every_search_finds_the_cheapest_paths_on_random_maps() {
                 .count()
         );
 
-        let is_goal = |cell: GridIndex| cell % 7 == 3;
+        let is_goal = |cell: CellIndex| cell.get() % 7 == 3;
         let nearest = pathfinding::nearest(&walker, from, is_goal);
         let expected = grid
             .indexes()
@@ -190,15 +190,15 @@ impl Ogre {
 }
 
 impl Movement for Ogre {
-    type State = GridIndex;
+    type State = CellIndex;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
+    fn cell(&self, state: CellIndex) -> CellIndex {
         state
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
         let grid = self.is_wall.grid();
-        let fits = |&anchor: &GridIndex| {
+        let fits = |&anchor: &CellIndex| {
             let anchor = grid.pos_from_index(anchor).unwrap();
             grid.place(anchor, &self.body, CartesianRotation::Rot0)
                 .is_some_and(|mut cells| cells.all(|cell| self.is_wall.get(cell) == Some(&false)))
@@ -206,7 +206,7 @@ impl Movement for Ogre {
         grid.neighbours(from).filter(fits).map(|cell| (cell, 1))
     }
 
-    fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
         distance(self.is_wall.grid(), from, to)
     }
 }
@@ -214,7 +214,7 @@ impl Movement for Ogre {
 #[test]
 fn a_large_actor_needs_a_wide_corridor() {
     // The ogre goes from the left room to the right one.
-    let (from, to) = (0, 7);
+    let (from, to) = (CellIndex::new(0), CellIndex::new(7));
     let narrow = Ogre::new(walls([
         "...###...", //
         ".........",
@@ -239,7 +239,7 @@ struct Horse {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct HorseState {
-    cell: GridIndex,
+    cell: CellIndex,
     rotation: CartesianRotation,
 }
 
@@ -257,7 +257,7 @@ impl Horse {
 impl Movement for Horse {
     type State = HorseState;
 
-    fn cell(&self, state: HorseState) -> GridIndex {
+    fn cell(&self, state: HorseState) -> CellIndex {
         state.cell
     }
 
@@ -288,7 +288,7 @@ impl Movement for Horse {
             .filter(|&(state, _)| self.fits(state))
     }
 
-    fn min_cost_heuristic(&self, from: HorseState, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: HorseState, to: CellIndex) -> u32 {
         distance(self.is_wall.grid(), from.cell, to)
     }
 }
@@ -335,8 +335,9 @@ fn a_horse_turns_before_it_enters_a_corridor() {
         is_wall: walls(["........"]),
         ..horse
     };
-    let from = HorseState { cell: 0, ..from };
-    let path = pathfinding::astar(&horse, from, 6, |state| state.rotation == backwards);
+    let (cell, to) = (CellIndex::new(0), CellIndex::new(6));
+    let from = HorseState { cell, ..from };
+    let path = pathfinding::astar(&horse, from, to, |state| state.rotation == backwards);
     assert_eq!(path, None);
 }
 
@@ -355,14 +356,14 @@ impl Pawn {
         }
     }
 
-    fn is_free(&self, anchor: GridPosition) -> bool {
+    fn is_free(&self, anchor: CellPosition) -> bool {
         let grid = self.is_solid.grid();
         let cells = grid.place(anchor, &self.body, CartesianRotation::Rot0);
         cells.is_some_and(|mut cells| cells.all(|cell| self.is_solid.get(cell) == Some(&false)))
     }
 
     /// Returns the cell where the pawn stands after it left the column of `from`.
-    fn step(&self, from: GridPosition, direction: CartesianDirection) -> Option<GridPosition> {
+    fn step(&self, from: CellPosition, direction: CartesianDirection) -> Option<CellPosition> {
         let grid = self.is_solid.grid();
         let side = grid.step(from, direction)?;
         if self.is_solid.get(side) == Some(&true) {
@@ -386,13 +387,13 @@ impl Pawn {
 }
 
 impl Movement for Pawn {
-    type State = GridIndex;
+    type State = CellIndex;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
+    fn cell(&self, state: CellIndex) -> CellIndex {
         state
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
         let from = self.is_solid.grid().pos_from_index(from).unwrap();
         let directions = [
             CartesianDirection::XForward,
@@ -406,7 +407,7 @@ impl Movement for Pawn {
         })
     }
 
-    fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
         // A climb and a fall are free, so only the columns count.
         let grid = self.is_solid.grid();
         let from = grid.pos_from_index(from).unwrap();
@@ -449,24 +450,25 @@ fn a_pawn_climbs_one_block_in_a_single_move() {
     let start = grid.index_from_coords(0, 1, 0).unwrap();
     let reachable = pathfinding::reachable(&pawn, start, 10);
     let cells: Vec<_> = reachable.iter().collect();
-    assert_eq!(cells, [(start, 0), (start + 1, 1)]);
+    let next = grid.index_from_coords(1, 1, 0).unwrap();
+    assert_eq!(cells, [(start, 0), (next, 1)]);
 }
 
 /// States without a grid, where the moves are a list.
-struct Graph(HashMap<GridIndex, Vec<(GridIndex, u32)>>);
+struct Graph(HashMap<usize, Vec<(usize, u32)>>);
 
 impl Movement for Graph {
-    type State = GridIndex;
+    type State = usize;
 
-    fn cell(&self, state: GridIndex) -> GridIndex {
-        state
+    fn cell(&self, state: usize) -> CellIndex {
+        CellIndex::new(state)
     }
 
-    fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+    fn moves(&self, from: usize) -> impl Iterator<Item = (usize, u32)> {
         self.0.get(&from).into_iter().flatten().copied()
     }
 
-    fn min_cost_heuristic(&self, _from: GridIndex, _to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, _from: usize, _to: CellIndex) -> u32 {
         0
     }
 }
@@ -480,7 +482,7 @@ struct Counter<M> {
 impl<M: Movement> Movement for Counter<M> {
     type State = M::State;
 
-    fn cell(&self, state: M::State) -> GridIndex {
+    fn cell(&self, state: M::State) -> CellIndex {
         self.movement.cell(state)
     }
 
@@ -489,7 +491,7 @@ impl<M: Movement> Movement for Counter<M> {
         self.movement.moves(from)
     }
 
-    fn min_cost_heuristic(&self, from: M::State, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: M::State, to: CellIndex) -> u32 {
         self.movement.min_cost_heuristic(from, to)
     }
 }
@@ -503,7 +505,7 @@ fn the_estimate_shortens_the_search() {
         calls: Cell::new(0),
     };
     // From the middle of the map to the end of the same row.
-    let (from, to) = (210, 219);
+    let (from, to) = (CellIndex::new(210), CellIndex::new(219));
     let nearest = pathfinding::nearest(&walker, from, |cell| cell == to);
     let calls_without_estimate = walker.calls.take();
     let path = pathfinding::astar(&walker, from, to, |_| true);
@@ -518,7 +520,7 @@ fn huge_costs_do_not_overflow() {
         (1, vec![(3, u32::MAX)]),
         (2, vec![(3, 5)]),
     ]));
-    let path = pathfinding::astar(&graph, 0, 3, |_| true).unwrap();
+    let path = pathfinding::astar(&graph, 0, CellIndex::new(3), |_| true).unwrap();
     // The path through 1 costs more, although neither sum fits in a `u32`.
     assert_eq!(path.states, [0, 2, 3]);
     assert_eq!(path.cost, u32::MAX);
@@ -540,11 +542,14 @@ fn two_searches_with_the_same_result_are_equal() {
 #[cfg(feature = "serde")]
 #[test]
 fn the_saved_format_does_not_change() {
-    let graph = Graph(HashMap::from([(0, vec![(1, 3)])]));
-    let path = pathfinding::astar(&graph, 0, 1, |_| true).unwrap();
+    let walker = Walker {
+        costs: RegularGrid::new_cartesian_2d(2, 1).new_grid_data(Some(3)),
+    };
+    let (from, to) = (CellIndex::new(0), CellIndex::new(1));
+    let path = pathfinding::astar(&walker, from, to, |_| true).unwrap();
     let json = r#"{"states":[0,1],"cost":3}"#;
     assert_eq!(serde_json::to_string(&path).unwrap(), json);
-    let read: Path<GridIndex> = serde_json::from_str(json).unwrap();
+    let read: Path<CellIndex> = serde_json::from_str(json).unwrap();
     assert_eq!(read, path);
 }
 
@@ -557,7 +562,7 @@ fn the_start_is_reached_for_free() {
     let stay = pathfinding::nearest(&graph, 0, |state| state == 0).unwrap();
     assert_eq!((stay.states.as_slice(), stay.cost), ([0].as_slice(), 0));
     assert_eq!(
-        pathfinding::astar(&graph, 0, 0, |_| true),
+        pathfinding::astar(&graph, 0, CellIndex::new(0), |_| true),
         Some(stay.clone())
     );
     assert_eq!(

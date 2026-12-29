@@ -9,7 +9,7 @@ use crate::cell_geometry::ExactOffset;
 use crate::coordinate_system::CoordinateSystem;
 use crate::line_walk::{CellOnWay, LineWalk, Step};
 use crate::obstacles::Obstacles;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 use crate::viewpoint::Viewpoint;
 
@@ -33,9 +33,9 @@ use crate::viewpoint::Viewpoint;
 /// ```
 pub fn line<C: CoordinateSystem>(
     grid: &RegularGrid<C>,
-    from: GridPosition,
-    to: GridPosition,
-) -> impl Iterator<Item = GridPosition> + '_ {
+    from: CellPosition,
+    to: CellPosition,
+) -> impl Iterator<Item = CellPosition> + '_ {
     let from = Viewpoint::centre(from);
     let mut cells = Vec::new();
     let mut shortest = None;
@@ -73,7 +73,7 @@ pub fn line<C: CoordinateSystem>(
 /// assert!(sight::has_line_of_sight(&is_pillar, (0, 0).into(), (4, 0).into()));
 /// ```
 #[must_use]
-pub fn has_line_of_sight<O: Obstacles>(map: &O, from: GridPosition, to: GridPosition) -> bool {
+pub fn has_line_of_sight<O: Obstacles>(map: &O, from: CellPosition, to: CellPosition) -> bool {
     let from = Viewpoint::centre(from);
     let mut lines = LinesOfSight::new(map, from);
     let mut is_in_sight = false;

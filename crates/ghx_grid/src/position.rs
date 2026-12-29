@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 /// In 2D, `z` is 0.
 #[derive(Default, Hash, Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component, Hash))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct GridPosition {
+pub struct CellPosition {
     /// The position on the X axis.
     pub x: u32,
     /// The position on the Y axis.
@@ -28,7 +28,7 @@ pub struct GridPosition {
     pub z: u32,
 }
 
-impl GridPosition {
+impl CellPosition {
     /// Creates a position in 3D.
     #[inline]
     #[must_use]
@@ -44,19 +44,19 @@ impl GridPosition {
     }
 }
 
-impl From<(u32, u32)> for GridPosition {
+impl From<(u32, u32)> for CellPosition {
     fn from((x, y): (u32, u32)) -> Self {
         Self::new_xy(x, y)
     }
 }
 
-impl From<(u32, u32, u32)> for GridPosition {
+impl From<(u32, u32, u32)> for CellPosition {
     fn from((x, y, z): (u32, u32, u32)) -> Self {
         Self::new(x, y, z)
     }
 }
 
-impl fmt::Display for GridPosition {
+impl fmt::Display for CellPosition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "x: {}, y: {}, z: {}", self.x, self.y, self.z)
     }
@@ -65,7 +65,7 @@ impl fmt::Display for GridPosition {
 /// The difference between two positions.
 #[derive(Default, Hash, Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component, Hash))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct GridDelta {
     /// The difference on the X axis.

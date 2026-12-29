@@ -12,17 +12,17 @@ use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::hex::rotation::HexRotation;
-use ghx_grid::position::{GridDelta, GridPosition};
+use ghx_grid::position::{CellPosition, GridDelta};
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::rotation::Rotation;
 
 /// Returns the cells that the shape covers. All of them must be in the grid, and different.
 fn cells<C: CoordinateSystem>(
     grid: &RegularGrid<C>,
-    anchor: GridPosition,
+    anchor: CellPosition,
     shape: &CellShape<C>,
     rotation: C::Rotation,
-) -> HashSet<GridPosition> {
+) -> HashSet<CellPosition> {
     let cells: Vec<_> = grid.place(anchor, shape, rotation).unwrap().collect();
     let set: HashSet<_> = cells.iter().copied().collect();
     assert_eq!(set.len(), cells.len());
@@ -30,12 +30,12 @@ fn cells<C: CoordinateSystem>(
     set
 }
 
-fn set_2d<const N: usize>(cells: [(u32, u32); N]) -> HashSet<GridPosition> {
-    cells.into_iter().map(GridPosition::from).collect()
+fn set_2d<const N: usize>(cells: [(u32, u32); N]) -> HashSet<CellPosition> {
+    cells.into_iter().map(CellPosition::from).collect()
 }
 
-fn set_3d<const N: usize>(cells: [(u32, u32, u32); N]) -> HashSet<GridPosition> {
-    cells.into_iter().map(GridPosition::from).collect()
+fn set_3d<const N: usize>(cells: [(u32, u32, u32); N]) -> HashSet<CellPosition> {
+    cells.into_iter().map(CellPosition::from).collect()
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn a_square_body_covers_the_same_cells_in_every_rotation() {
     let body = CellShape::rect(2, 2);
     for &rotation in CartesianRotation::ALL {
         assert_eq!(
-            cells(&grid, GridPosition::new_xy(3, 4), &body, rotation),
+            cells(&grid, CellPosition::new_xy(3, 4), &body, rotation),
             set_2d([(3, 4), (4, 4), (3, 5), (4, 5)]),
             "{rotation:?}"
         );
@@ -52,10 +52,10 @@ fn a_square_body_covers_the_same_cells_in_every_rotation() {
 
     let grid = RegularGrid::new_cartesian_3d(8, 8, 8);
     let body = CellShape::cuboid(2, 3, 2);
-    let anchor = GridPosition::new(1, 2, 3);
+    let anchor = CellPosition::new(1, 2, 3);
     let unturned = cells(&grid, anchor, &body, CartesianRotation::Rot0);
     assert_eq!(unturned.len(), 12);
-    assert!(unturned.contains(&GridPosition::new(2, 4, 4)));
+    assert!(unturned.contains(&CellPosition::new(2, 4, 4)));
     for &rotation in CartesianRotation::ALL {
         assert_eq!(cells(&grid, anchor, &body, rotation), unturned);
     }
@@ -65,7 +65,7 @@ fn a_square_body_covers_the_same_cells_in_every_rotation() {
 fn a_box_between_two_cells_moves_towards_the_lowest_coordinates() {
     let grid = RegularGrid::new_cartesian_2d(8, 8);
     let body = CellShape::rect(2, 3);
-    let anchor = GridPosition::new_xy(3, 3);
+    let anchor = CellPosition::new_xy(3, 3);
     let upright = set_2d([(3, 3), (4, 3), (3, 4), (4, 4), (3, 5), (4, 5)]);
     let lying = set_2d([(2, 3), (3, 3), (4, 3), (2, 4), (3, 4), (4, 4)]);
     let mut rotation = CartesianRotation::Rot0;
@@ -90,7 +90,7 @@ fn a_box_can_turn_around_its_anchor() {
     ];
     for (&rotation, expected) in CartesianRotation::ALL.iter().zip(expected) {
         assert_eq!(
-            cells(&grid, GridPosition::new_xy(3, 3), &body, rotation),
+            cells(&grid, CellPosition::new_xy(3, 3), &body, rotation),
             set_2d(expected)
         );
     }
@@ -99,7 +99,7 @@ fn a_box_can_turn_around_its_anchor() {
 #[test]
 fn a_square_3d_shape_can_turn_around_another_axis() {
     let grid = RegularGrid::new_cartesian_3d(8, 8, 8);
-    let anchor = GridPosition::new(3, 3, 3);
+    let anchor = CellPosition::new(3, 3, 3);
     let body = CellShape::cuboid(2, 1, 1).pivot_on_anchor();
     assert_eq!(
         cells(&grid, anchor, &body, CartesianRotation::Rot90),
@@ -125,20 +125,20 @@ fn a_hex_radius_covers_the_cells_up_to_this_distance() {
     for (radius, count) in [(0, 1), (1, 7), (2, 19), (3, 37)] {
         for row in [5, 6] {
             for &rotation in HexRotation::ALL {
-                let anchor = GridPosition::new_xy(5, row);
+                let anchor = CellPosition::new_xy(5, row);
                 let body = cells(&grid, anchor, &CellShape::<Hex2D>::radius(radius), rotation);
                 assert_eq!(body.len(), count);
                 assert!(body
                     .iter()
                     .all(|&cell| grid.distance(anchor, cell) <= radius));
 
-                let anchor = GridPosition::new(5, 1, row);
+                let anchor = CellPosition::new(5, 1, row);
                 let shape = CellShape::<Hex3D>::radius(radius, 2);
                 let body = cells(&layers, anchor, &shape, rotation);
                 assert_eq!(body.len(), 2 * count);
                 for cell in body {
                     assert!((1..=2).contains(&cell.y));
-                    let on_layer = GridPosition { y: 1, ..cell };
+                    let on_layer = CellPosition { y: 1, ..cell };
                     assert!(layers.distance(anchor, on_layer) <= radius);
                 }
             }
@@ -148,11 +148,11 @@ fn a_hex_radius_covers_the_cells_up_to_this_distance() {
 
 #[test]
 fn a_hex_shape_turns_from_side_to_side() {
-    let start = GridPosition::default();
+    let start = CellPosition::default();
     let grid = RegularGrid::new_hex_2d(8, 8);
     let shape = CellShape::from_offsets([Hex2D.delta(start, HexDirection::Side0, 2)]);
     for row in [3, 4] {
-        let anchor = GridPosition::new_xy(4, row);
+        let anchor = CellPosition::new_xy(4, row);
         for (&rotation, &side) in HexRotation::ALL.iter().zip(Hex2D.directions()) {
             let expected = grid.step_by(anchor, side, 2).unwrap();
             let body = cells(&grid, anchor, &shape, rotation);
@@ -163,7 +163,7 @@ fn a_hex_shape_turns_from_side_to_side() {
     let grid = RegularGrid::new_hex_3d(8, 2, 8);
     let shape = CellShape::from_offsets([Hex3D.delta(start, HexDirection::Side0, 2)]);
     for row in [3, 4] {
-        let anchor = GridPosition::new(4, 1, row);
+        let anchor = CellPosition::new(4, 1, row);
         for (&rotation, &side) in HexRotation::ALL.iter().zip(Hex3D.directions()) {
             let expected = grid.step_by(anchor, side, 2).unwrap();
             let body = cells(&grid, anchor, &shape, rotation);
@@ -177,7 +177,7 @@ fn another_anchor_does_not_change_the_cells() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>, shape: &CellShape<C>) {
         let default = C::Rotation::default();
         // An offset starts from an even row, and is then converted for the row of the anchor.
-        for anchor in [GridPosition::new(5, 5, 5), GridPosition::new(5, 6, 6)] {
+        for anchor in [CellPosition::new(5, 5, 5), CellPosition::new(5, 6, 6)] {
             let covered = cells(grid, anchor, shape, default);
             for dx in -2..=2 {
                 for (dy, dz) in [(-2, 1), (-1, 0), (0, -1), (1, 2), (2, -2)] {
@@ -205,7 +205,7 @@ fn a_box_turns_around_its_centre_with_any_anchor() {
     let grid = RegularGrid::new_cartesian_2d(8, 8);
     // The anchor is outside the box, below its middle.
     let body = CellShape::rect(3, 1).with_anchor(GridDelta::new(1, -1, 0));
-    let anchor = GridPosition::new_xy(3, 3);
+    let anchor = CellPosition::new_xy(3, 3);
     assert_eq!(
         cells(&grid, anchor, &body, CartesianRotation::Rot0),
         set_2d([(2, 4), (3, 4), (4, 4)])
@@ -220,12 +220,12 @@ fn a_box_turns_around_its_centre_with_any_anchor() {
 fn a_shape_can_leave_the_grid() {
     let grid = RegularGrid::new_cartesian_2d(4, 4);
     let body = CellShape::rect(2, 2);
-    let corner = GridPosition::new_xy(3, 3);
+    let corner = CellPosition::new_xy(3, 3);
     let rotation = CartesianRotation::Rot0;
     assert!(grid.place(corner, &body, rotation).is_none());
     assert!(grid.place_clipped(corner, &body, rotation).eq([corner]));
 
-    let outside = GridPosition::new_xy(4, 3);
+    let outside = CellPosition::new_xy(4, 3);
     assert!(grid.place(outside, &body, rotation).is_none());
     assert_eq!(grid.place_clipped(outside, &body, rotation).count(), 0);
     let empty = CellShape::<Cartesian2D>::from_offsets([]);
@@ -261,7 +261,7 @@ fn a_shape_turns_around_its_new_anchor() {
     let grid = RegularGrid::new_cartesian_2d(8, 8);
     let line = [GridDelta::default(), GridDelta::new(1, 0, 0)];
     let shape = CellShape::from_offsets(line).with_anchor(GridDelta::new(1, 0, 0));
-    let anchor = GridPosition::new_xy(3, 3);
+    let anchor = CellPosition::new_xy(3, 3);
     assert_eq!(
         cells(&grid, anchor, &shape, CartesianRotation::Rot90),
         set_2d([(3, 3), (3, 2)])

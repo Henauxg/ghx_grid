@@ -106,7 +106,7 @@ mod tests {
     use ghx_grid::coordinate_system::CoordinateSystem;
     use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
     use ghx_grid::layout::{GridLayout, HexTop};
-    use ghx_grid::position::GridPosition;
+    use ghx_grid::position::CellPosition;
     use ghx_grid::regular_grid::RegularGrid;
 
     use super::super::markers::{spawn_marker, GridMarker, MarkersGroup};
@@ -134,7 +134,7 @@ mod tests {
     }
 
     fn add_marker(app: &mut App, grid: Entity, x: u32, y: u32) -> Entity {
-        let pos = GridPosition::new_xy(x, y);
+        let pos = CellPosition::new_xy(x, y);
         let marker = spawn_marker(&mut app.world_mut().commands(), grid, Color::WHITE, pos);
         app.world_mut().flush();
         marker
@@ -257,7 +257,7 @@ mod tests {
         let marker_centre = |app: &mut App| centre(&drawn_points::<MarkersGroup>(app));
         assert_near(marker_centre(&mut app), Vec3::new(1.5, 0.5, 0.5));
 
-        app.world_mut().get_mut::<GridMarker>(marker).unwrap().pos = GridPosition::new_xy(2, 3);
+        app.world_mut().get_mut::<GridMarker>(marker).unwrap().pos = CellPosition::new_xy(2, 3);
         assert_near(marker_centre(&mut app), Vec3::new(2.5, 3.5, 0.5));
 
         app.world_mut()
@@ -293,7 +293,7 @@ mod tests {
             let mut app = new_app();
             let grid = RegularGrid::new_hex_3d(3, 2, 4);
             let grid_size = Vec3::from(layout.grid_size(&grid));
-            let pos = GridPosition::new_xy(1, 1);
+            let pos = CellPosition::new_xy(1, 1);
             let marker_centre = Vec3::from(layout.cell_centre(&grid, pos));
             let view_3d = DebugGridView3dBundle {
                 view,
@@ -334,7 +334,7 @@ mod tests {
             hex_top: HexTop::Flat,
             ..Default::default()
         };
-        let pos = GridPosition::new_xy(1, 1);
+        let pos = CellPosition::new_xy(1, 1);
         let mut app = new_app();
         let view = DebugGridView2dBundle {
             view,

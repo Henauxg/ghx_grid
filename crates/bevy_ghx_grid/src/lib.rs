@@ -10,7 +10,7 @@
 //! use bevy_ghx_grid::debug_plugin::view::DebugGridView;
 //! use bevy_ghx_grid::debug_plugin::{DebugGridView3dBundle, GridDebugPlugin};
 //! use bevy_ghx_grid::ghx_grid::cartesian::coordinates::Cartesian3D;
-//! use bevy_ghx_grid::ghx_grid::position::GridPosition;
+//! use bevy_ghx_grid::ghx_grid::position::CellPosition;
 //! use bevy_ghx_grid::ghx_grid::regular_grid::RegularGrid;
 //!
 //! fn main() {
@@ -34,7 +34,7 @@
 //!         ))
 //!         .id();
 //!     let red = Color::srgb(1.0, 0.0, 0.0);
-//!     spawn_marker(&mut commands, grid, red, GridPosition::new(3, 0, 5));
+//!     spawn_marker(&mut commands, grid, red, CellPosition::new(3, 0, 5));
 //! }
 //! ```
 

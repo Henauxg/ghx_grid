@@ -1,5 +1,43 @@
 # Changelog
 
+## Version 0.12.0 (not released)
+
+This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The index of a cell is now a type of its own.
+
+### Added
+
+- `GridData::iter_with_index`, which returns the index of each cell with its value
+- `RegularGrid::positions`, which returns the position of every cell
+
+### Changed
+
+- `CellIndex` is a type of its own instead of another name for `usize`. The compiler now rejects a plain number where it expects the index of a cell, so a count or the index of a direction cannot replace it by mistake. To update:
+  - Create an index with `CellIndex::new(4)`, and get its number with `index.get()`. Most code does not need this, because the methods of the grid take and return `CellIndex`
+  - Replace `data.iter().enumerate()` with `data.iter_with_index()`. With `data.iter_mut().enumerate()`, convert the number with `CellIndex::new`
+  - Read a `Vec` of your own with `values[index.get()]`, or use a `GridData` instead
+- `RegularGrid::indexes` and `GridData::indexes` return an iterator instead of a `Range`. If you need a range of numbers, use `0..grid.cell_count()`. Replace `grid.indexes().contains(&index)` with `index.get() < grid.cell_count()`
+- `CellIndex` has no `Default`, because the index 0 is a real cell. In a type that derives `Default`, use an `Option<CellIndex>`
+- `{:?}` prints an index as `CellIndex(4)` instead of `4`. `{}` still prints `4`
+- `serde` still writes an index as a number, and so does Bevy's reflection if the feature `serde` is on, as it is by default
+
+### Fixed
+
+- With the feature `reflect`, Bevy can load a map whose keys, or a set whose values, are `CellPosition`, `GridDelta` or `AxialPosition`. Loading one panicked before
+
+### Renamed
+
+| 0.11 | 0.12 |
+| --- | --- |
+| `grid::GridIndex` | `grid::CellIndex` |
+| `position::GridPosition` | `position::CellPosition` |
+
+The type paths that Bevy's `Reflect` uses change in the same way. If a Bevy scene contains one of these components, replace its name:
+
+- `ghx_grid::position::GridPosition` with `ghx_grid::position::CellPosition`
+- `ghx_grid::pathfinding::Path<usize>` with `ghx_grid::pathfinding::Path<ghx_grid::grid::CellIndex>`
+
+With `serde`, formats that write the names of structs, such as RON with `struct_names`, cannot read a `GridPosition` saved by version 0.11. Replace the name with `CellPosition` in these files. Other formats are not affected.
+
 ## Version 0.11.0 (2026-12-29)
 
 This version adds hex grids in 2D and 3D, shapes that cover several cells, pathfinding, line of sight and areas. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.

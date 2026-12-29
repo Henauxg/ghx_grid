@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::error::Error;
 use std::marker::PhantomData;
-use std::ops::{Index, IndexMut, Range};
+use std::ops::{Index, IndexMut};
 use std::slice::{Iter, IterMut};
 use std::{fmt, iter};
 
@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::cartesian::coordinates::Cartesian2D;
 use crate::cartesian::direction::CartesianDirection;
 use crate::coordinate_system::CoordinateSystem;
-use crate::grid::{CellRef, Grid, GridIndex};
-use crate::position::GridPosition;
+use crate::grid::{CellIndex, CellRef, Grid};
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 
 /// A grid with a value for each cell, in a linear buffer.
@@ -33,16 +33,18 @@ use crate::regular_grid::RegularGrid;
 /// Bevy's reflection does not.
 ///
 /// ```
+/// use ghx_grid::grid::CellIndex;
 /// use ghx_grid::regular_grid::RegularGrid;
 ///
 /// let grid = RegularGrid::new_cartesian_2d(3, 3);
 /// let mut data = grid.new_grid_data(1);
-/// data[4] = 5;
+/// assert!(data.set((1, 1), 5));
 /// assert_eq!(data.get((1, 1)), Some(&5));
 /// assert_eq!(data.get((3, 1)), None);
 ///
-/// let around: i32 = grid.neighbours(4).map(|index| data[index]).sum();
-/// assert_eq!(around, 4);
+/// let corner = CellIndex::new(0);
+/// let around: i32 = grid.neighbours(corner).map(|index| data[index]).sum();
+/// assert_eq!(around, 2);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "bevy", derive(Component, Default))]
@@ -142,8 +144,8 @@ where
     ///
     /// Panics if the values take more than `isize::MAX` bytes, as a `Vec` does.
     #[must_use]
-    pub fn from_fn(grid: G, f: impl FnMut(GridIndex) -> D) -> Self {
-        let data = (0..grid.cell_count()).map(f).collect();
+    pub fn from_fn(grid: G, f: impl FnMut(CellIndex) -> D) -> Self {
+        let data = (0..grid.cell_count()).map(CellIndex::new).map(f).collect();
         Self {
             grid,
             data,
@@ -162,14 +164,14 @@ where
     #[inline]
     #[must_use]
     pub fn get<R: CellRef<C, G>>(&self, cell: R) -> Option<&D> {
-        self.data.get(cell.to_index(&self.grid)?)
+        self.data.get(cell.to_index(&self.grid)?.get())
     }
 
     /// Returns the value of a cell, or `None` outside the grid.
     #[inline]
     #[must_use]
     pub fn get_mut<R: CellRef<C, G>>(&mut self, cell: R) -> Option<&mut D> {
-        self.data.get_mut(cell.to_index(&self.grid)?)
+        self.data.get_mut(cell.to_index(&self.grid)?.get())
     }
 
     /// Sets the value of a cell. Returns `false` outside the grid, where there is nothing to set.
@@ -189,6 +191,15 @@ where
     #[inline]
     pub fn iter(&self) -> Iter<'_, D> {
         self.data.iter()
+    }
+
+    /// Returns the index of each cell with its value.
+    #[inline]
+    pub fn iter_with_index(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (CellIndex, &D)> + ExactSizeIterator + Clone {
+        let values = self.data.iter().enumerate();
+        values.map(|(index, value)| (CellIndex::new(index), value))
     }
 
     /// Returns the values, in the order of the indices.
@@ -213,9 +224,10 @@ where
 
     /// Returns the index of every cell.
     #[inline]
-    #[must_use]
-    pub fn indexes(&self) -> Range<GridIndex> {
-        0..self.grid.cell_count()
+    pub fn indexes(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = CellIndex> + ExactSizeIterator + Clone {
+        (0..self.grid.cell_count()).map(CellIndex::new)
     }
 
     /// Creates data on the same grid, with the result of `f` for each value.
@@ -258,7 +270,7 @@ impl<'a, C: CoordinateSystem, D, G: Grid<C>> IntoIterator for &'a mut GridData<C
 }
 
 /// Panics outside the grid, as a `Vec` does.
-impl<C: CoordinateSystem, D, G: Grid<C>> Index<GridIndex> for GridData<C, D, G> {
+impl<C: CoordinateSystem, D, G: Grid<C>> Index<CellIndex> for GridData<C, D, G> {
     type Output = D;
 
     #[inline]
@@ -266,27 +278,27 @@ impl<C: CoordinateSystem, D, G: Grid<C>> Index<GridIndex> for GridData<C, D, G> 
         clippy::indexing_slicing,
         reason = "this is the operator that panics, and `get` is the one that does not"
     )]
-    fn index(&self, index: GridIndex) -> &D {
-        &self.data[index]
+    fn index(&self, index: CellIndex) -> &D {
+        &self.data[index.get()]
     }
 }
 
 /// Panics outside the grid, as a `Vec` does.
-impl<C: CoordinateSystem, D, G: Grid<C>> IndexMut<GridIndex> for GridData<C, D, G> {
+impl<C: CoordinateSystem, D, G: Grid<C>> IndexMut<CellIndex> for GridData<C, D, G> {
     #[inline]
     #[expect(
         clippy::indexing_slicing,
         reason = "this is the operator that panics, and `get_mut` is the one that does not"
     )]
-    fn index_mut(&mut self, index: GridIndex) -> &mut D {
-        &mut self.data[index]
+    fn index_mut(&mut self, index: CellIndex) -> &mut D {
+        &mut self.data[index.get()]
     }
 }
 
 impl<C: CoordinateSystem, D> GridData<C, D, RegularGrid<C>> {
     /// Returns the value of the next cell in `direction`, or `None` outside the grid.
     #[must_use]
-    pub fn get_next_in_direction(&self, from: GridPosition, direction: C::Direction) -> Option<&D> {
+    pub fn get_next_in_direction(&self, from: CellPosition, direction: C::Direction) -> Option<&D> {
         self.get(self.grid.step(from, direction)?)
     }
 }
@@ -356,10 +368,10 @@ impl<D> GridData<Cartesian2D, D, RegularGrid<Cartesian2D>> {
     /// The fill clears `pre_allocated_queue` and uses it instead of allocating its own.
     pub fn flood_fill(
         &mut self,
-        from: impl Into<GridPosition>,
+        from: impl Into<CellPosition>,
         mut condition: impl FnMut(&D) -> bool,
         mut action: impl FnMut(&mut D),
-        pre_allocated_queue: Option<&mut VecDeque<GridPosition>>,
+        pre_allocated_queue: Option<&mut VecDeque<CellPosition>>,
     ) {
         let mut own_queue = VecDeque::new();
         let queue = pre_allocated_queue.unwrap_or(&mut own_queue);
@@ -376,7 +388,7 @@ impl<D> GridData<Cartesian2D, D, RegularGrid<Cartesian2D>> {
         // Each cell is filled before it is queued, so that no cell is queued twice. The cells of a
         // row are not queued:
         // https://en.wikipedia.org/wiki/Flood_fill#Further_potential_optimizations
-        let from: GridPosition = from.into();
+        let from: CellPosition = from.into();
         if self.get_mut(from).is_some_and(&mut try_fill) {
             queue.push_back(from);
         }
@@ -397,8 +409,8 @@ impl<D> GridData<Cartesian2D, D, RegularGrid<Cartesian2D>> {
 
     fn fill_above_and_below(
         &mut self,
-        pos: GridPosition,
-        queue: &mut VecDeque<GridPosition>,
+        pos: CellPosition,
+        queue: &mut VecDeque<CellPosition>,
         try_fill: &mut impl FnMut(&mut D) -> bool,
     ) {
         for direction in [CartesianDirection::YForward, CartesianDirection::YBackward] {

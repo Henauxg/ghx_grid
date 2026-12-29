@@ -42,7 +42,7 @@ use super::rotation::HexRotation;
 use super::row_axis::{self, RowAxis};
 use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 use crate::regular_grid::{OddRowCountError, RegularGrid};
 
 /// The directions of a [`Hex2D`] grid.
@@ -76,12 +76,12 @@ pub trait HexCoordinates:
     ///
     /// An axial coordinate above `i32::MAX`, which no valid grid has, is replaced by `i32::MAX`.
     #[must_use]
-    fn axial_from_pos(&self, pos: GridPosition) -> AxialPosition;
+    fn axial_from_pos(&self, pos: CellPosition) -> AxialPosition;
 
     /// Converts axial coordinates into a position, or returns `None` if a coordinate of the
     /// position would be negative.
     #[must_use]
-    fn pos_from_axial(&self, axial: AxialPosition) -> Option<GridPosition>;
+    fn pos_from_axial(&self, axial: AxialPosition) -> Option<CellPosition>;
 }
 
 /// The right-handed coordinate system of 2D hex grids. A cell has up to 6 neighbours.
@@ -95,12 +95,12 @@ pub struct Hex2D;
 
 impl HexCoordinates for Hex2D {
     #[inline]
-    fn axial_from_pos(&self, pos: GridPosition) -> AxialPosition {
+    fn axial_from_pos(&self, pos: CellPosition) -> AxialPosition {
         axial_from_pos(RowAxis::Y, pos)
     }
 
     #[inline]
-    fn pos_from_axial(&self, axial: AxialPosition) -> Option<GridPosition> {
+    fn pos_from_axial(&self, axial: AxialPosition) -> Option<CellPosition> {
         pos_from_axial(RowAxis::Y, axial)
     }
 }
@@ -129,12 +129,12 @@ impl CoordinateSystem for Hex2D {
     }
 
     #[inline]
-    fn delta(&self, from: GridPosition, direction: HexDirection, units: i32) -> GridDelta {
+    fn delta(&self, from: CellPosition, direction: HexDirection, units: i32) -> GridDelta {
         RowAxis::Y.delta(from, direction, units)
     }
 
     #[inline]
-    fn distance(&self, from: GridPosition, delta: GridDelta) -> u32 {
+    fn distance(&self, from: CellPosition, delta: GridDelta) -> u32 {
         RowAxis::Y.distance(from, delta)
     }
 
@@ -144,7 +144,7 @@ impl CoordinateSystem for Hex2D {
     }
 
     #[inline]
-    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+    fn exact_offset(&self, from: CellPosition, delta: GridDelta) -> ExactOffset {
         RowAxis::Y.exact_offset(from, delta)
     }
 
@@ -154,7 +154,7 @@ impl CoordinateSystem for Hex2D {
     }
 
     #[inline]
-    fn offset_at(&self, anchor: GridPosition, offset: GridDelta) -> GridDelta {
+    fn offset_at(&self, anchor: CellPosition, offset: GridDelta) -> GridDelta {
         RowAxis::Y.offset_at(anchor, offset)
     }
 }
@@ -171,12 +171,12 @@ pub struct Hex3D;
 
 impl HexCoordinates for Hex3D {
     #[inline]
-    fn axial_from_pos(&self, pos: GridPosition) -> AxialPosition {
+    fn axial_from_pos(&self, pos: CellPosition) -> AxialPosition {
         axial_from_pos(RowAxis::Z, pos)
     }
 
     #[inline]
-    fn pos_from_axial(&self, axial: AxialPosition) -> Option<GridPosition> {
+    fn pos_from_axial(&self, axial: AxialPosition) -> Option<CellPosition> {
         pos_from_axial(RowAxis::Z, axial)
     }
 }
@@ -205,12 +205,12 @@ impl CoordinateSystem for Hex3D {
     }
 
     #[inline]
-    fn delta(&self, from: GridPosition, direction: HexDirection, units: i32) -> GridDelta {
+    fn delta(&self, from: CellPosition, direction: HexDirection, units: i32) -> GridDelta {
         RowAxis::Z.delta(from, direction, units)
     }
 
     #[inline]
-    fn distance(&self, from: GridPosition, delta: GridDelta) -> u32 {
+    fn distance(&self, from: CellPosition, delta: GridDelta) -> u32 {
         RowAxis::Z.distance(from, delta)
     }
 
@@ -220,7 +220,7 @@ impl CoordinateSystem for Hex3D {
     }
 
     #[inline]
-    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+    fn exact_offset(&self, from: CellPosition, delta: GridDelta) -> ExactOffset {
         RowAxis::Z.exact_offset(from, delta)
     }
 
@@ -230,7 +230,7 @@ impl CoordinateSystem for Hex3D {
     }
 
     #[inline]
-    fn offset_at(&self, anchor: GridPosition, offset: GridDelta) -> GridDelta {
+    fn offset_at(&self, anchor: CellPosition, offset: GridDelta) -> GridDelta {
         RowAxis::Z.offset_at(anchor, offset)
     }
 }
@@ -243,7 +243,7 @@ fn check_row_count(row_count: u32, is_looping: bool) -> Result<(), OddRowCountEr
     Ok(())
 }
 
-fn axial_from_pos(axis: RowAxis, pos: GridPosition) -> AxialPosition {
+fn axial_from_pos(axis: RowAxis, pos: CellPosition) -> AxialPosition {
     let pos = axis.swap_rows(pos);
     AxialPosition {
         q: row_axis::to_i32(i64::from(pos.x) - i64::from(pos.y / 2)),
@@ -252,9 +252,9 @@ fn axial_from_pos(axis: RowAxis, pos: GridPosition) -> AxialPosition {
     }
 }
 
-fn pos_from_axial(axis: RowAxis, axial: AxialPosition) -> Option<GridPosition> {
+fn pos_from_axial(axis: RowAxis, axial: AxialPosition) -> Option<CellPosition> {
     let column = i64::from(axial.q) + i64::from(axial.r >> 1);
-    Some(axis.swap_rows(GridPosition {
+    Some(axis.swap_rows(CellPosition {
         x: u32::try_from(column).ok()?,
         y: u32::try_from(axial.r).ok()?,
         z: u32::try_from(axial.layer).ok()?,

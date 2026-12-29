@@ -9,14 +9,14 @@ use ghx_grid::hex::coordinates::Hex3D;
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::metric::{Diagonals, Metric};
 use ghx_grid::obstacles::Obstacles;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::sight;
 
 /// A grid where one cell blocks.
 struct OnePillar {
     grid: RegularGrid<Hex3D>,
-    pillar: GridPosition,
+    pillar: CellPosition,
 }
 
 impl Obstacles for OnePillar {
@@ -26,11 +26,11 @@ impl Obstacles for OnePillar {
         &self.grid
     }
 
-    fn blocks_cell(&self, cell: GridPosition) -> bool {
+    fn blocks_cell(&self, cell: CellPosition) -> bool {
         cell == self.pillar
     }
 
-    fn blocks_edge(&self, _cell: GridPosition, _direction: HexDirection) -> bool {
+    fn blocks_edge(&self, _cell: CellPosition, _direction: HexDirection) -> bool {
         false
     }
 }
@@ -45,11 +45,11 @@ impl Obstacles for Rows {
         &self.0
     }
 
-    fn blocks_cell(&self, _cell: GridPosition) -> bool {
+    fn blocks_cell(&self, _cell: CellPosition) -> bool {
         false
     }
 
-    fn blocks_edge(&self, _cell: GridPosition, direction: CartesianDirection) -> bool {
+    fn blocks_edge(&self, _cell: CellPosition, direction: CartesianDirection) -> bool {
         matches!(
             direction,
             CartesianDirection::YForward | CartesianDirection::YBackward
@@ -63,10 +63,10 @@ fn a_long_line_is_exact() {
 
     let grid = RegularGrid::new_hex_3d(SIZE, SIZE, SIZE);
     let (from, to) = ((0, 0, 0).into(), (SIZE - 7, SIZE - 3, SIZE - 2).into());
-    let cells: Vec<GridPosition> = sight::line(&grid, from, to).collect();
+    let cells: Vec<CellPosition> = sight::line(&grid, from, to).collect();
     assert_eq!((cells.first(), cells.last()), (Some(&from), Some(&to)));
     // This line does not go through a corner, so each cell is one step after the last one.
-    let is_step = |pair: &[GridPosition]| grid.distance(pair[0], pair[1]) == 1;
+    let is_step = |pair: &[CellPosition]| grid.distance(pair[0], pair[1]) == 1;
     assert!(cells.windows(2).all(is_step));
 
     let middle = cells[cells.len() / 2];
@@ -106,7 +106,7 @@ fn an_area_takes_little_memory_on_a_large_grid() {
     let metric = Metric::new(Diagonals::One);
     // The cells of this ball are on the four corners of the grid.
     let ball = Area::ball((0, 0), 2, metric);
-    let far_apart = [(5, 5), (2_000, 2_001)].map(GridPosition::from);
+    let far_apart = [(5, 5), (2_000, 2_001)].map(CellPosition::from);
     let body = Area::ball(AreaOrigin::body(far_apart), 2, metric);
     for spread in [Spread::InSight, Spread::AroundCorners] {
         let ball = ball.clone().with_spread(spread);

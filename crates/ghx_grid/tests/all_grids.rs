@@ -8,8 +8,10 @@ use std::fmt::Debug;
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::direction::GridDirection;
+use ghx_grid::grid::CellIndex;
+use ghx_grid::grid_data::GridData;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
-use ghx_grid::position::{GridDelta, GridPosition};
+use ghx_grid::position::GridDelta;
 use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::rotation::GridRotation;
 
@@ -56,17 +58,13 @@ macro_rules! on_every_grid {
     };
 }
 
-fn positions<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<GridPosition> {
-    grid.indexes()
-        .filter_map(|index| grid.pos_from_index(index))
-        .collect()
-}
-
 #[test]
 fn an_index_gives_a_position_that_gives_the_same_index() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
-        assert_eq!(positions(grid).len(), grid.cell_count());
-        for (index, pos) in positions(grid).into_iter().enumerate() {
+        assert_eq!(grid.positions().count(), grid.cell_count());
+        assert_eq!(grid.indexes().len(), grid.cell_count());
+        for (index, pos) in grid.indexes().zip(grid.positions()) {
+            assert_eq!(grid.pos_from_index(index), Some(pos), "{grid}");
             assert_eq!(grid.index_from_pos(pos), Some(index), "{grid}");
         }
     }
@@ -76,7 +74,7 @@ fn an_index_gives_a_position_that_gives_the_same_index() {
 #[test]
 fn a_step_back_returns_to_the_start() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
-        for pos in positions(grid) {
+        for pos in grid.positions() {
             for &direction in grid.coord_system().directions() {
                 if let Some(next) = grid.step(pos, direction) {
                     let back = grid.step(next, direction.opposite());
@@ -89,8 +87,11 @@ fn a_step_back_returns_to_the_start() {
 }
 
 /// Counts the steps from `start` to each cell by visiting the neighbours.
-fn steps_from<C: CoordinateSystem>(grid: &RegularGrid<C>, start: usize) -> Vec<Option<u32>> {
-    let mut steps = vec![None; grid.cell_count()];
+fn steps_from<C: CoordinateSystem>(
+    grid: &RegularGrid<C>,
+    start: CellIndex,
+) -> GridData<C, Option<u32>, RegularGrid<C>> {
+    let mut steps = grid.new_grid_data(None);
     steps[start] = Some(0);
     let mut queue = VecDeque::from([(start, 0)]);
     while let Some((index, count)) = queue.pop_front() {
@@ -107,9 +108,9 @@ fn steps_from<C: CoordinateSystem>(grid: &RegularGrid<C>, start: usize) -> Vec<O
 #[test]
 fn the_distance_is_the_smallest_number_of_steps() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
-        let positions = positions(grid);
-        for (start, &from) in positions.iter().enumerate() {
-            for (&to, steps) in positions.iter().zip(steps_from(grid, start)) {
+        for (start, from) in grid.indexes().zip(grid.positions()) {
+            let steps_from_start = steps_from(grid, start);
+            for (to, &steps) in grid.positions().zip(steps_from_start.iter()) {
                 let distance = grid.distance(from, to);
                 assert_eq!(Some(distance), steps, "{from} to {to}, {grid}");
             }
@@ -121,7 +122,7 @@ fn the_distance_is_the_smallest_number_of_steps() {
 #[test]
 fn several_units_are_as_many_steps() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
-        for pos in positions(grid) {
+        for pos in grid.positions() {
             for &direction in grid.coord_system().directions() {
                 let mut forward = Some(pos);
                 for units in 0..12 {

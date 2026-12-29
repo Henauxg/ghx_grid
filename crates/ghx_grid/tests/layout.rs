@@ -7,17 +7,10 @@ use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_grid::hex::direction::HexDirection;
 use ghx_grid::layout::{GridLayout, HexTop};
-use ghx_grid::position::{GridDelta, GridPosition};
+use ghx_grid::position::{CellPosition, GridDelta};
 use ghx_grid::regular_grid::RegularGrid;
 
 const TOPS: [HexTop; 2] = [HexTop::Pointy, HexTop::Flat];
-
-fn positions<C: CoordinateSystem>(
-    grid: &RegularGrid<C>,
-) -> impl Iterator<Item = GridPosition> + '_ {
-    grid.indexes()
-        .filter_map(|index| grid.pos_from_index(index))
-}
 
 fn combine(a: [f32; 3], b: [f32; 3], combine: impl Fn(f32, f32) -> f32) -> [f32; 3] {
     [0, 1, 2].map(|axis| combine(a[axis], b[axis]))
@@ -65,7 +58,7 @@ fn a_point_is_in_the_cell_with_these_corners() {
         } else {
             2
         };
-        for cell in positions(grid) {
+        for cell in grid.positions() {
             let centre = layout.cell_centre(grid, cell);
             assert_eq!(layout.cell_at(grid, centre), Some(cell));
             for corner in layout.cell_corners::<C>() {
@@ -97,8 +90,8 @@ fn a_point_is_in_the_cell_with_these_corners() {
 #[test]
 fn an_offset_is_the_way_between_two_cells() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>, layout: &GridLayout) {
-        for from in positions(grid) {
-            for to in positions(grid) {
+        for from in grid.positions() {
+            for to in grid.positions() {
                 let delta = GridDelta::new(
                     to.x.checked_signed_diff(from.x).unwrap(),
                     to.y.checked_signed_diff(from.y).unwrap(),
@@ -117,7 +110,7 @@ fn an_offset_is_the_way_between_two_cells() {
 fn the_grid_fills_its_box() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>, layout: &GridLayout) {
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for cell in positions(grid) {
+        for cell in grid.positions() {
             let centre = layout.cell_centre(grid, cell);
             let half = layout.cell_size.map(|size| size / 2.0);
             min = combine(
@@ -145,7 +138,7 @@ fn the_grid_fills_its_box() {
 fn neighbours_are_in_the_direction_of_their_side() {
     fn check<C: CoordinateSystem<Direction = HexDirection>>(
         grid: &RegularGrid<C>,
-        cell: GridPosition,
+        cell: CellPosition,
         to_world: impl Fn(f32, f32) -> [f32; 3],
     ) {
         for (top, first_angle) in [(HexTop::Pointy, 0.0_f32), (HexTop::Flat, -90.0)] {
@@ -222,7 +215,7 @@ fn strange_points_and_sizes_are_in_no_cell() {
 fn cells_without_height_are_found_at_any_height() {
     fn check<C: CoordinateSystem>(grid: &RegularGrid<C>, cell_size: [f32; 3], above: [f32; 3]) {
         let layout = GridLayout::new(cell_size);
-        for cell in positions(grid) {
+        for cell in grid.positions() {
             let centre = layout.cell_centre(grid, cell);
             assert_eq!(layout.cell_at(grid, centre), Some(cell));
             let point = combine(centre, above, |centre, above| centre + above);
@@ -254,7 +247,7 @@ fn a_flat_top_changes_nothing_on_a_square_grid() {
     let pointy = GridLayout::new([2.0, 0.5, 3.0]);
     let flat = pointy.with_hex_top(HexTop::Flat);
     let grid = RegularGrid::new_cartesian_2d(4, 3);
-    for cell in positions(&grid) {
+    for cell in grid.positions() {
         assert_eq!(
             flat.cell_centre(&grid, cell),
             pointy.cell_centre(&grid, cell)

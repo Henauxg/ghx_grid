@@ -5,14 +5,14 @@
 //!
 //! ```
 //! use ghx_grid::cartesian::direction::CartesianDirection;
-//! use ghx_grid::position::GridPosition;
+//! use ghx_grid::position::CellPosition;
 //! use ghx_grid::regular_grid::RegularGrid;
 //!
 //! // Leaving the grid on the left leads to its right side.
 //! let grid = RegularGrid::new_cartesian_2d(8, 4).looping_x();
-//! let corner = GridPosition::new_xy(0, 0);
+//! let corner = CellPosition::new_xy(0, 0);
 //! let left = grid.step(corner, CartesianDirection::XBackward);
-//! assert_eq!(left, Some(GridPosition::new_xy(7, 0)));
+//! assert_eq!(left, Some(CellPosition::new_xy(7, 0)));
 //! assert_eq!(grid.step(corner, CartesianDirection::YBackward), None);
 //!
 //! let mut heights = grid.new_grid_data(0);

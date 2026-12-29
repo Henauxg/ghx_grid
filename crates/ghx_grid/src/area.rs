@@ -21,14 +21,14 @@ use crate::coordinate_system::CoordinateSystem;
 use crate::field_of_view::FieldOfView;
 use crate::metric::Metric;
 use crate::obstacles::Obstacles;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 use crate::sight::LinesOfSight;
 use crate::viewpoint::Viewpoint;
 
 /// The point or the body from which an [`Area`] starts.
 ///
-/// A [`GridPosition`] or its coordinates convert into the centre of this cell. A list of positions
+/// A [`CellPosition`] or its coordinates convert into the centre of this cell. A list of positions
 /// converts into a body.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
@@ -42,7 +42,7 @@ pub struct AreaOrigin {
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum OriginKind {
-    Body(Vec<GridPosition>),
+    Body(Vec<CellPosition>),
     Corner(Corner),
 }
 
@@ -51,7 +51,7 @@ enum OriginKind {
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 struct Corner {
-    cell: GridPosition,
+    cell: CellPosition,
     /// The corner, from the centre of the cell.
     #[cfg_attr(feature = "serde", serde(deserialize_with = "read_corner_offset"))]
     offset: ExactOffset,
@@ -76,13 +76,13 @@ fn read_corner_offset<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Exac
 impl AreaOrigin {
     /// Starts at the centre of a cell.
     #[must_use]
-    pub fn cell(cell: impl Into<GridPosition>) -> Self {
+    pub fn cell(cell: impl Into<CellPosition>) -> Self {
         Self::body([cell.into()])
     }
 
     /// Starts from the cells of a body. Distances start from its closest cell.
     #[must_use]
-    pub fn body(cells: impl IntoIterator<Item = GridPosition>) -> Self {
+    pub fn body(cells: impl IntoIterator<Item = CellPosition>) -> Self {
         Self {
             kind: OriginKind::Body(cells.into_iter().collect()),
         }
@@ -113,7 +113,7 @@ impl AreaOrigin {
     #[must_use]
     pub fn corner<C: CoordinateSystem>(
         grid: &RegularGrid<C>,
-        cell: impl Into<GridPosition>,
+        cell: impl Into<CellPosition>,
         side_a: C::Direction,
         side_b: C::Direction,
     ) -> Option<Self> {
@@ -144,8 +144,8 @@ impl AreaOrigin {
     }
 }
 
-impl From<GridPosition> for AreaOrigin {
-    fn from(cell: GridPosition) -> Self {
+impl From<CellPosition> for AreaOrigin {
+    fn from(cell: CellPosition) -> Self {
         Self::cell(cell)
     }
 }
@@ -162,8 +162,8 @@ impl From<(u32, u32, u32)> for AreaOrigin {
     }
 }
 
-impl From<Vec<GridPosition>> for AreaOrigin {
-    fn from(cells: Vec<GridPosition>) -> Self {
+impl From<Vec<CellPosition>> for AreaOrigin {
+    fn from(cells: Vec<CellPosition>) -> Self {
         Self::body(cells)
     }
 }
@@ -244,8 +244,8 @@ pub struct Area {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum AreaKind {
     Cuboid {
-        min: GridPosition,
-        max: GridPosition,
+        min: CellPosition,
+        max: CellPosition,
     },
     FromOrigin {
         origin: AreaOrigin,
@@ -271,11 +271,11 @@ enum Shape {
         metric: Metric,
     },
     Cone {
-        towards: GridPosition,
+        towards: CellPosition,
         length: u32,
     },
     Line {
-        towards: GridPosition,
+        towards: CellPosition,
         length: u32,
         width: u32,
     },
@@ -309,7 +309,7 @@ impl Area {
     #[must_use]
     pub fn cone(
         origin: impl Into<AreaOrigin>,
-        towards: impl Into<GridPosition>,
+        towards: impl Into<CellPosition>,
         length: u32,
     ) -> Self {
         let towards = towards.into();
@@ -335,7 +335,7 @@ impl Area {
     #[must_use]
     pub fn line(
         origin: impl Into<AreaOrigin>,
-        towards: impl Into<GridPosition>,
+        towards: impl Into<CellPosition>,
         length: u32,
         width: u32,
     ) -> Self {
@@ -356,10 +356,10 @@ impl Area {
     ///
     /// It has no origin, so obstacles do not change it.
     #[must_use]
-    pub fn cuboid(a: impl Into<GridPosition>, b: impl Into<GridPosition>) -> Self {
+    pub fn cuboid(a: impl Into<CellPosition>, b: impl Into<CellPosition>) -> Self {
         let (a, b) = (a.into(), b.into());
-        let min = GridPosition::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
-        let max = GridPosition::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
+        let min = CellPosition::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
+        let max = CellPosition::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
         Self {
             kind: AreaKind::Cuboid { min, max },
         }
@@ -452,7 +452,7 @@ impl Area {
     /// It does not list the cells of the area, except to find a way
     /// [around corners](Spread::AroundCorners).
     #[must_use]
-    pub fn contains<O: Obstacles>(&self, map: &O, cell: GridPosition) -> bool {
+    pub fn contains<O: Obstacles>(&self, map: &O, cell: CellPosition) -> bool {
         self.touches(map, [cell])
     }
 
@@ -461,7 +461,7 @@ impl Area {
     pub fn touches<O: Obstacles>(
         &self,
         map: &O,
-        body: impl IntoIterator<Item = GridPosition>,
+        body: impl IntoIterator<Item = CellPosition>,
     ) -> bool {
         let area = AreaOnMap::new(self, map.grid());
         // Only search a way around corners if no cell of the body gives the answer without it.
@@ -481,12 +481,12 @@ impl Area {
     pub fn cells<'map, O: Obstacles>(
         &self,
         map: &'map O,
-    ) -> impl Iterator<Item = GridPosition> + use<'map, O> {
+    ) -> impl Iterator<Item = CellPosition> + use<'map, O> {
         self.list_cells(map).into_iter()
     }
 
     /// Lists the cells in the order of their index.
-    fn list_cells<O: Obstacles>(&self, map: &O) -> Vec<GridPosition> {
+    fn list_cells<O: Obstacles>(&self, map: &O) -> Vec<CellPosition> {
         let grid = map.grid();
         match &self.kind {
             AreaKind::Cuboid { min, max } => {
@@ -495,7 +495,7 @@ impl Area {
                 for z in min.z..end(max.z, grid.size_z()) {
                     for y in min.y..end(max.y, grid.size_y()) {
                         let xs = min.x..end(max.x, grid.size_x());
-                        cells.extend(xs.map(|x| GridPosition::new(x, y, z)));
+                        cells.extend(xs.map(|x| CellPosition::new(x, y, z)));
                     }
                 }
                 cells
@@ -506,7 +506,7 @@ impl Area {
                 spread,
             } => shape_cells(map, origin, *shape, *spread),
             AreaKind::Any(areas) => {
-                let mut cells: Vec<GridPosition> = Vec::new();
+                let mut cells: Vec<CellPosition> = Vec::new();
                 for area in areas {
                     cells.extend(area.list_cells(map));
                 }
@@ -515,12 +515,10 @@ impl Area {
             }
             AreaKind::All { included, excluded } => {
                 let mut included = included.iter();
-                let mut cells: Vec<GridPosition> = if let Some(area) = included.next() {
+                let mut cells: Vec<CellPosition> = if let Some(area) = included.next() {
                     area.list_cells(map)
                 } else {
-                    let indexes = grid.indexes();
-                    let cells = indexes.filter_map(|index| grid.pos_from_index(index));
-                    cells.collect()
+                    grid.positions().collect()
                 };
                 for area in included {
                     let other = CellSet::new(&area.list_cells(map));
@@ -537,12 +535,12 @@ impl Area {
 }
 
 /// Sorts cells in the order of their index, and removes those that are there twice.
-fn sort_cells(cells: &mut Vec<GridPosition>) {
+fn sort_cells(cells: &mut Vec<CellPosition>) {
     cells.sort_unstable_by_key(|cell| (cell.z, cell.y, cell.x));
     cells.dedup();
 }
 
-fn is_in_box(cell: GridPosition, min: GridPosition, max: GridPosition) -> bool {
+fn is_in_box(cell: CellPosition, min: CellPosition, max: CellPosition) -> bool {
     let is_between = |value, min, max| min <= value && value <= max;
     is_between(cell.x, min.x, max.x)
         && is_between(cell.y, min.y, max.y)
@@ -560,8 +558,8 @@ enum Search {
 /// An area on the grid of a map. It keeps what it calculates for the next cells.
 enum AreaOnMap<'area, C: CoordinateSystem> {
     Cuboid {
-        min: GridPosition,
-        max: GridPosition,
+        min: CellPosition,
+        max: CellPosition,
     },
     Shape {
         grid: &'area RegularGrid<C>,
@@ -613,7 +611,7 @@ impl<'area, C: CoordinateSystem> AreaOnMap<'area, C> {
     fn find<O: Obstacles<System = C>>(
         &self,
         map: &O,
-        cell: GridPosition,
+        cell: CellPosition,
         search: Search,
     ) -> Option<bool> {
         if !map.grid().contains(cell) {
@@ -679,7 +677,7 @@ fn shape_cells<O: Obstacles>(
     origin: &AreaOrigin,
     shape: Shape,
     spread: Spread,
-) -> Vec<GridPosition> {
+) -> Vec<CellPosition> {
     let geometry = Geometry::new(map.grid(), origin, shape);
     let mut cells = geometry.cells();
     match spread {
@@ -766,7 +764,7 @@ impl Beam {
     fn new<C: CoordinateSystem>(
         grid: &RegularGrid<C>,
         viewpoints: &[Viewpoint],
-        towards: GridPosition,
+        towards: CellPosition,
         length: u32,
         width: BeamWidth,
     ) -> Option<Self> {
@@ -845,7 +843,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
         Self { grid, reach }
     }
 
-    fn contains(&self, cell: GridPosition) -> bool {
+    fn contains(&self, cell: CellPosition) -> bool {
         self.contains_beyond(cell, self.min_distance())
     }
 
@@ -857,7 +855,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     }
 
     /// Returns whether a cell would be in the area if a ring started at `min_distance`.
-    fn contains_beyond(&self, cell: GridPosition, min_distance: u32) -> bool {
+    fn contains_beyond(&self, cell: CellPosition, min_distance: u32) -> bool {
         match &self.reach {
             Reach::Ring {
                 viewpoints,
@@ -892,7 +890,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn for_each_covered_way(
         &self,
         beam: &Beam,
-        cell: GridPosition,
+        cell: CellPosition,
         mut visit: impl FnMut(ExactOffset),
     ) {
         let tiling = self.grid.coord_system().tiling();
@@ -911,7 +909,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn for_each_way_to_see(
         &self,
         viewpoint: Viewpoint,
-        cell: GridPosition,
+        cell: CellPosition,
         visit: impl FnMut(ExactOffset),
     ) {
         match &self.reach {
@@ -921,7 +919,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
         }
     }
 
-    fn sees<O: Obstacles<System = C>>(&self, map: &O, cell: GridPosition) -> bool {
+    fn sees<O: Obstacles<System = C>>(&self, map: &O, cell: CellPosition) -> bool {
         let mut viewpoints = self.viewpoints().iter();
         viewpoints.any(|&viewpoint| {
             let mut lines = LinesOfSight::new(map, viewpoint);
@@ -933,7 +931,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn is_on_line<O: Obstacles<System = C>>(
         &self,
         lines: &mut LinesOfSight<'_, O>,
-        cell: GridPosition,
+        cell: CellPosition,
     ) -> bool {
         let mut is_in_sight = false;
         self.for_each_way_to_see(lines.from(), cell, |way| {
@@ -965,10 +963,10 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn keep_in_sight<O: Obstacles<System = C>>(
         &self,
         map: &O,
-        cells: Vec<GridPosition>,
-    ) -> Vec<GridPosition> {
+        cells: Vec<CellPosition>,
+    ) -> Vec<CellPosition> {
         let cells = cells.into_iter().map(|cell| (cell, false));
-        let mut cells: Vec<(GridPosition, bool)> = cells.collect();
+        let mut cells: Vec<(CellPosition, bool)> = cells.collect();
         for &viewpoint in self.viewpoints() {
             let mut ways = Vec::with_capacity(cells.len());
             for (index, (cell, is_in_sight)) in cells.iter().enumerate() {
@@ -993,18 +991,18 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn is_in_sight<O: Obstacles<System = C>>(
         &self,
         lines: &mut [LinesOfSight<'_, O>],
-        cell: GridPosition,
+        cell: CellPosition,
     ) -> bool {
         let mut lines = lines.iter_mut();
         lines.any(|lines| self.is_on_line(lines, cell))
     }
 
-    fn cells(&self) -> Vec<GridPosition> {
+    fn cells(&self) -> Vec<CellPosition> {
         self.cells_beyond(self.min_distance())
     }
 
     /// Lists the cells in the order of their index, as if a ring started at `min_distance`.
-    fn cells_beyond(&self, min_distance: u32) -> Vec<GridPosition> {
+    fn cells_beyond(&self, min_distance: u32) -> Vec<CellPosition> {
         let (length, is_full_height) = match &self.reach {
             Reach::Ring { max, metric, .. } => (*max, metric.vertical.is_none()),
             Reach::Beam(Some(beam)) => (beam.max_distance(), false),

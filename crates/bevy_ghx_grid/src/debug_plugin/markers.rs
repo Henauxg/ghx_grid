@@ -17,7 +17,7 @@ use bevy::transform::components::{GlobalTransform, Transform};
 use ghx_grid::cartesian::coordinates::Cartesian2D;
 use ghx_grid::cell_geometry::Tiling;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 use super::view::{self, DebugGridView, DebugGridView2d, DebugGridView3d};
@@ -40,13 +40,13 @@ pub struct GridMarker {
     /// The color of the outline.
     pub color: Color,
     /// The cell that has the marker.
-    pub pos: GridPosition,
+    pub pos: CellPosition,
 }
 
 impl GridMarker {
     /// Creates a marker for the cell at `pos`. Spawn it as a child of the grid.
     #[must_use]
-    pub fn new(color: Color, pos: GridPosition) -> Self {
+    pub fn new(color: Color, pos: CellPosition) -> Self {
         Self { color, pos }
     }
 }
@@ -60,7 +60,7 @@ pub fn spawn_marker(
     commands: &mut Commands,
     grid_entity: Entity,
     color: Color,
-    pos: GridPosition,
+    pos: CellPosition,
 ) -> Entity {
     let marker_entity = commands.spawn(GridMarker { color, pos }).id();
     commands.entity(grid_entity).add_child(marker_entity);

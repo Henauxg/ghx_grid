@@ -2,19 +2,19 @@
 
 use crate::cell_geometry::ExactOffset;
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 
 /// A point from which a line starts: the centre or a corner of a cell.
 #[derive(Clone, Copy)]
 pub(crate) struct Viewpoint {
-    pub(crate) cell: GridPosition,
+    pub(crate) cell: CellPosition,
     /// The point, from the centre of the cell.
     pub(crate) offset: ExactOffset,
 }
 
 impl Viewpoint {
-    pub(crate) fn centre(cell: GridPosition) -> Self {
+    pub(crate) fn centre(cell: CellPosition) -> Self {
         Self {
             cell,
             offset: ExactOffset::default(),
@@ -33,7 +33,7 @@ impl Viewpoint {
     pub(crate) fn for_each_way<C: CoordinateSystem>(
         self,
         grid: &RegularGrid<C>,
-        to: GridPosition,
+        to: CellPosition,
         mut visit: impl FnMut(ExactOffset),
     ) {
         if !grid.contains(self.cell) || !grid.contains(to) {
@@ -58,7 +58,7 @@ impl Viewpoint {
     pub(crate) fn for_each_shortest_way<C: CoordinateSystem>(
         self,
         grid: &RegularGrid<C>,
-        to: GridPosition,
+        to: CellPosition,
         mut visit: impl FnMut(ExactOffset),
     ) {
         let tiling = grid.coord_system().tiling();

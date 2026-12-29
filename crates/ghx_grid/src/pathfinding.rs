@@ -7,7 +7,7 @@
 //!
 //! ```
 //! use ghx_grid::cartesian::coordinates::Cartesian2D;
-//! use ghx_grid::grid::GridIndex;
+//! use ghx_grid::grid::CellIndex;
 //! use ghx_grid::grid_data::GridData;
 //! use ghx_grid::pathfinding::{self, Movement};
 //! use ghx_grid::regular_grid::RegularGrid;
@@ -17,18 +17,18 @@
 //! }
 //!
 //! impl Movement for Walker<'_> {
-//!     type State = GridIndex;
+//!     type State = CellIndex;
 //!
-//!     fn cell(&self, state: GridIndex) -> GridIndex {
+//!     fn cell(&self, state: CellIndex) -> CellIndex {
 //!         state
 //!     }
 //!
-//!     fn moves(&self, from: GridIndex) -> impl Iterator<Item = (GridIndex, u32)> {
+//!     fn moves(&self, from: CellIndex) -> impl Iterator<Item = (CellIndex, u32)> {
 //!         let neighbours = self.is_wall.grid().neighbours(from);
 //!         neighbours.filter(|&cell| !self.is_wall[cell]).map(|cell| (cell, 1))
 //!     }
 //!
-//!     fn min_cost_heuristic(&self, from: GridIndex, to: GridIndex) -> u32 {
+//!     fn min_cost_heuristic(&self, from: CellIndex, to: CellIndex) -> u32 {
 //!         let grid = self.is_wall.grid();
 //!         match (grid.pos_from_index(from), grid.pos_from_index(to)) {
 //!             (Some(from), Some(to)) => grid.distance(from, to),
@@ -43,11 +43,12 @@
 //! let walker = Walker { is_wall: &is_wall };
 //!
 //! // From the bottom left to the bottom right, around the wall.
-//! let path = pathfinding::astar(&walker, 0, 2, |_| true).ok_or("no path")?;
-//! assert_eq!(path.states, [0, 3, 6, 7, 8, 5, 2]);
+//! let (from, to) = (CellIndex::new(0), CellIndex::new(2));
+//! let path = pathfinding::astar(&walker, from, to, |_| true).ok_or("no path")?;
+//! assert_eq!(path.states, [0, 3, 6, 7, 8, 5, 2].map(CellIndex::new));
 //! assert_eq!(path.cost, 6);
 //!
-//! let reachable = pathfinding::reachable(&walker, 0, 3);
+//! let reachable = pathfinding::reachable(&walker, from, 3);
 //! assert_eq!(reachable.iter().count(), 4);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -65,19 +66,19 @@ use pathfinding::directed;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::grid::GridIndex;
+use crate::grid::CellIndex;
 
 /// How an actor moves on a map.
 pub trait Movement {
     /// Everything that the search must remember about the actor at one point of a path.
     ///
-    /// For most actors, it is their [`GridIndex`]. Add what changes the next moves, such as the
+    /// For most actors, it is their [`CellIndex`]. Add what changes the next moves, such as the
     /// rotation of a long body.
     type State: Copy + Eq + Hash;
 
     /// Returns the cell of the actor in this state. For a large body, it is the cell of its anchor.
     #[must_use]
-    fn cell(&self, state: Self::State) -> GridIndex;
+    fn cell(&self, state: Self::State) -> CellIndex;
 
     /// Returns each legal move from `from` with its cost.
     ///
@@ -90,7 +91,7 @@ pub trait Movement {
     /// It must never be more than the real cost. Otherwise, [`astar`] can miss the cheapest path.
     /// Returning 0 is always correct, but slower.
     #[must_use]
-    fn min_cost_heuristic(&self, from: Self::State, to: GridIndex) -> u32;
+    fn min_cost_heuristic(&self, from: Self::State, to: CellIndex) -> u32;
 }
 
 /// The states of an actor along a path, and the cost of this path.
@@ -125,7 +126,7 @@ impl<S> Path<S> {
 pub fn astar<M: Movement>(
     movement: &M,
     from: M::State,
-    to: GridIndex,
+    to: CellIndex,
     mut accept: impl FnMut(M::State) -> bool,
 ) -> Option<Path<M::State>> {
     let path = directed::astar::astar(

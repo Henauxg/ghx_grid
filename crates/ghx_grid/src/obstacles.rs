@@ -3,7 +3,7 @@
 use crate::coordinate_system::CoordinateSystem;
 use crate::edge_data::EdgeData;
 use crate::grid_data::GridData;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 
 /// A grid where some cells and some edges block something.
@@ -23,7 +23,7 @@ use crate::regular_grid::RegularGrid;
 /// use ghx_grid::edge_data::EdgeData;
 /// use ghx_grid::grid_data::GridData;
 /// use ghx_grid::obstacles::Obstacles;
-/// use ghx_grid::position::GridPosition;
+/// use ghx_grid::position::CellPosition;
 /// use ghx_grid::regular_grid::RegularGrid;
 /// use ghx_grid::sight;
 ///
@@ -46,11 +46,11 @@ use crate::regular_grid::RegularGrid;
 ///         self.is_pillar.grid()
 ///     }
 ///
-///     fn blocks_cell(&self, cell: GridPosition) -> bool {
+///     fn blocks_cell(&self, cell: CellPosition) -> bool {
 ///         self.is_pillar.get(cell) == Some(&true)
 ///     }
 ///
-///     fn blocks_edge(&self, cell: GridPosition, direction: CartesianDirection) -> bool {
+///     fn blocks_edge(&self, cell: CellPosition, direction: CartesianDirection) -> bool {
 ///         self.walls.get(cell, direction) == Some(&Wall::Bricks)
 ///     }
 /// }
@@ -60,7 +60,7 @@ use crate::regular_grid::RegularGrid;
 ///     is_pillar: grid.new_grid_data(false),
 ///     walls: EdgeData::new(grid, Wall::None),
 /// };
-/// let (left, right) = (GridPosition::new_xy(0, 0), GridPosition::new_xy(3, 0));
+/// let (left, right) = (CellPosition::new_xy(0, 0), CellPosition::new_xy(3, 0));
 /// assert!(map.walls.set(left, CartesianDirection::XForward, Wall::Window));
 /// assert!(sight::has_line_of_sight(&map, left, right));
 /// assert!(map.walls.set(left, CartesianDirection::XForward, Wall::Bricks));
@@ -76,7 +76,7 @@ pub trait Obstacles {
 
     /// Returns whether this cell blocks.
     #[must_use]
-    fn blocks_cell(&self, cell: GridPosition) -> bool;
+    fn blocks_cell(&self, cell: CellPosition) -> bool;
 
     /// Returns whether the edge that leaves `cell` in `direction` blocks.
     ///
@@ -85,7 +85,7 @@ pub trait Obstacles {
     #[must_use]
     fn blocks_edge(
         &self,
-        cell: GridPosition,
+        cell: CellPosition,
         direction: <Self::System as CoordinateSystem>::Direction,
     ) -> bool;
 }
@@ -97,11 +97,11 @@ impl<C: CoordinateSystem> Obstacles for RegularGrid<C> {
         self
     }
 
-    fn blocks_cell(&self, _cell: GridPosition) -> bool {
+    fn blocks_cell(&self, _cell: CellPosition) -> bool {
         false
     }
 
-    fn blocks_edge(&self, _cell: GridPosition, _direction: C::Direction) -> bool {
+    fn blocks_edge(&self, _cell: CellPosition, _direction: C::Direction) -> bool {
         false
     }
 }
@@ -113,11 +113,11 @@ impl<C: CoordinateSystem> Obstacles for GridData<C, bool, RegularGrid<C>> {
         self.grid()
     }
 
-    fn blocks_cell(&self, cell: GridPosition) -> bool {
+    fn blocks_cell(&self, cell: CellPosition) -> bool {
         self.get(cell) == Some(&true)
     }
 
-    fn blocks_edge(&self, _cell: GridPosition, _direction: C::Direction) -> bool {
+    fn blocks_edge(&self, _cell: CellPosition, _direction: C::Direction) -> bool {
         false
     }
 }
@@ -129,11 +129,11 @@ impl<C: CoordinateSystem> Obstacles for EdgeData<C, bool> {
         self.grid()
     }
 
-    fn blocks_cell(&self, _cell: GridPosition) -> bool {
+    fn blocks_cell(&self, _cell: CellPosition) -> bool {
         false
     }
 
-    fn blocks_edge(&self, cell: GridPosition, direction: C::Direction) -> bool {
+    fn blocks_edge(&self, cell: CellPosition, direction: C::Direction) -> bool {
         self.get(cell, direction) == Some(&true)
     }
 }
@@ -166,8 +166,8 @@ impl<C: CoordinateSystem> Obstacles for EdgeData<C, bool> {
 /// assert!(fits(2));
 /// ```
 #[must_use]
-pub fn body_fits<O: Obstacles>(map: &O, cells: impl IntoIterator<Item = GridPosition>) -> bool {
-    let cells: Vec<GridPosition> = cells.into_iter().collect();
+pub fn body_fits<O: Obstacles>(map: &O, cells: impl IntoIterator<Item = CellPosition>) -> bool {
+    let cells: Vec<CellPosition> = cells.into_iter().collect();
     let grid = map.grid();
     cells.iter().all(|&cell| {
         let mut directions = grid.coord_system().directions().iter();

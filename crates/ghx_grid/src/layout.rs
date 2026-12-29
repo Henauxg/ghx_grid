@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::{GridDelta, GridPosition};
+use crate::position::{CellPosition, GridDelta};
 use crate::regular_grid::RegularGrid;
 
 /// What is at the top of a hex.
@@ -121,7 +121,7 @@ impl GridLayout {
     pub fn cell_centre<C: CoordinateSystem>(
         &self,
         grid: &RegularGrid<C>,
-        cell: GridPosition,
+        cell: CellPosition,
     ) -> [f32; 3] {
         let axes = Axes::new::<C>(self.hex_top);
         let size = axes.to_local(self.cell_size);
@@ -151,7 +151,7 @@ impl GridLayout {
     /// assert_eq!(left, [-2.0, 0.0, 0.0]);
     /// ```
     #[must_use]
-    pub fn offset<C: CoordinateSystem>(&self, cell: GridPosition, delta: GridDelta) -> [f32; 3] {
+    pub fn offset<C: CoordinateSystem>(&self, cell: CellPosition, delta: GridDelta) -> [f32; 3] {
         let system = C::default();
         let ExactOffset { x, y, up } = system.exact_offset(cell, delta);
         let rows = match system.tiling() {
@@ -182,7 +182,7 @@ impl GridLayout {
         &self,
         grid: &RegularGrid<C>,
         point: [f32; 3],
-    ) -> Option<GridPosition> {
+    ) -> Option<CellPosition> {
         let axes = Axes::new::<C>(self.hex_top);
         let size = axes.to_local(self.cell_size);
         let point = axes.flip(axes.to_local(point), self.local_grid_size(grid, axes));
@@ -257,7 +257,7 @@ impl GridLayout {
         axes: Axes,
     ) -> LocalPoint {
         let size = axes.to_local(self.cell_size);
-        let CellIndexes { column, row, layer } = axes.indexes(GridPosition::new(
+        let CellIndexes { column, row, layer } = axes.indexes(CellPosition::new(
             grid.size_x(),
             grid.size_y(),
             grid.size_z(),
@@ -315,7 +315,7 @@ struct Axes {
 impl Axes {
     fn new<C: CoordinateSystem>(hex_top: HexTop) -> Self {
         let system = C::default();
-        let step_on_y = system.exact_offset(GridPosition::default(), GridDelta::new(0, 1, 0));
+        let step_on_y = system.exact_offset(CellPosition::default(), GridDelta::new(0, 1, 0));
         Self {
             up: if step_on_y.up == 0 {
                 UpAxis::Z
@@ -376,7 +376,7 @@ impl Axes {
         }
     }
 
-    fn indexes(self, GridPosition { x, y, z }: GridPosition) -> CellIndexes {
+    fn indexes(self, CellPosition { x, y, z }: CellPosition) -> CellIndexes {
         let (row, layer) = if self.up == UpAxis::Y { (z, y) } else { (y, z) };
         CellIndexes {
             column: x,
@@ -385,11 +385,11 @@ impl Axes {
         }
     }
 
-    fn position(self, CellIndexes { column, row, layer }: CellIndexes) -> GridPosition {
+    fn position(self, CellIndexes { column, row, layer }: CellIndexes) -> CellPosition {
         if self.up == UpAxis::Y {
-            GridPosition::new(column, layer, row)
+            CellPosition::new(column, layer, row)
         } else {
-            GridPosition::new(column, row, layer)
+            CellPosition::new(column, row, layer)
         }
     }
 }

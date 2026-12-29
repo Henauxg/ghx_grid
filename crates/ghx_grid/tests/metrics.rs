@@ -4,7 +4,7 @@
 
 use ghx_grid::area::Area;
 use ghx_grid::metric::{Diagonals, Metric};
-use ghx_grid::position::GridPosition;
+use ghx_grid::position::CellPosition;
 use ghx_grid::regular_grid::RegularGrid;
 
 #[test]
@@ -54,7 +54,7 @@ fn a_ball_has_as_many_cells_as_expected() {
 fn the_height_has_a_setting_of_its_own() {
     let grid = RegularGrid::new_cartesian_3d(8, 8, 8);
     // 4 columns, 2 rows and 3 layers
-    let (from, to) = (GridPosition::new(1, 1, 1), GridPosition::new(5, 4, 3));
+    let (from, to) = (CellPosition::new(1, 1, 1), CellPosition::new(5, 4, 3));
     let distance = |diagonals, vertical| {
         let metric = Metric::new(diagonals).with_vertical(vertical);
         metric.distance(&grid, from, to)
@@ -85,7 +85,7 @@ fn bodies_are_as_far_as_their_closest_cells() {
     let grid = RegularGrid::new_cartesian_2d(9, 9);
     let metric = Metric::new(Diagonals::One);
     let giant = || Area::cuboid((0, 0), (2, 2)).cells(&grid);
-    let horse = |x: u32| [(x, 2), (x + 1, 2)].map(GridPosition::from);
+    let horse = |x: u32| [(x, 2), (x + 1, 2)].map(CellPosition::from);
     assert_eq!(metric.body_distance(&grid, giant(), horse(5)), Some(3));
     assert_eq!(
         metric.body_distance(&grid, horse(5), giant().collect::<Vec<_>>()),

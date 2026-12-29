@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cell_geometry::{ExactOffset, LayerDistance, Tiling};
 use crate::coordinate_system::CoordinateSystem;
-use crate::position::GridPosition;
+use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 
 /// What a diagonal costs.
@@ -89,8 +89,8 @@ impl Metric {
     pub fn distance<C: CoordinateSystem>(
         self,
         grid: &RegularGrid<C>,
-        from: GridPosition,
-        to: GridPosition,
+        from: CellPosition,
+        to: CellPosition,
     ) -> u32 {
         let system = grid.coord_system();
         let offsets = grid.deltas(from, to);
@@ -109,8 +109,8 @@ impl Metric {
     pub fn body_distance<C: CoordinateSystem>(
         self,
         grid: &RegularGrid<C>,
-        a: impl IntoIterator<Item = GridPosition>,
-        b: impl IntoIterator<Item = GridPosition, IntoIter: Clone>,
+        a: impl IntoIterator<Item = CellPosition>,
+        b: impl IntoIterator<Item = CellPosition, IntoIter: Clone>,
     ) -> Option<u32> {
         let b = b.into_iter();
         let distances = a.into_iter().flat_map(|from| {

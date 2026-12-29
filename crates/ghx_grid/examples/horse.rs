@@ -8,7 +8,7 @@ use std::error::Error;
 use ghx_grid::cartesian::coordinates::{Cartesian2D, CARTESIAN_2D_DIRECTIONS};
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::cell_shape::CellShape;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::grid_data::GridData;
 use ghx_grid::pathfinding::{self, Movement};
 use ghx_grid::regular_grid::RegularGrid;
@@ -35,7 +35,7 @@ struct Horse {
 /// The rotation is part of the state, because it decides where the horse can go next.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct State {
-    cell: GridIndex,
+    cell: CellIndex,
     rotation: CartesianRotation,
 }
 
@@ -60,7 +60,7 @@ impl Horse {
 impl Movement for Horse {
     type State = State;
 
-    fn cell(&self, state: State) -> GridIndex {
+    fn cell(&self, state: State) -> CellIndex {
         state.cell
     }
 
@@ -82,7 +82,7 @@ impl Movement for Horse {
             .filter(|&(state, _)| self.fits(state))
     }
 
-    fn min_cost_heuristic(&self, from: State, to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, from: State, to: CellIndex) -> u32 {
         let grid = self.is_wall.grid();
         match (grid.pos_from_index(from.cell), grid.pos_from_index(to)) {
             (Some(from), Some(to)) => grid.distance(from, to),

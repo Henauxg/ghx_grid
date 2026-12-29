@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use ghx_grid::cartesian::coordinates::Cartesian2D;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::pathfinding::{self, Movement};
 use ghx_grid::position::GridDelta;
 use ghx_grid::regular_grid::RegularGrid;
@@ -19,14 +19,14 @@ struct Hero {
 /// The cost of the next diagonal depends on the previous ones, so the state includes it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct State {
-    cell: GridIndex,
+    cell: CellIndex,
     is_next_diagonal_long: bool,
 }
 
 impl Movement for Hero {
     type State = State;
 
-    fn cell(&self, state: State) -> GridIndex {
+    fn cell(&self, state: State) -> CellIndex {
         state.cell
     }
 
@@ -47,7 +47,7 @@ impl Movement for Hero {
             })
     }
 
-    fn min_cost_heuristic(&self, _from: State, _to: GridIndex) -> u32 {
+    fn min_cost_heuristic(&self, _from: State, _to: CellIndex) -> u32 {
         // `reachable` does not use it.
         0
     }
