@@ -2,7 +2,7 @@
 
 ## Version 0.11.0 (unreleased)
 
-This version adds hex grids in 2D and 3D, shapes that cover several cells, and pathfinding. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
+This version adds hex grids in 2D and 3D, shapes that cover several cells, pathfinding, line of sight and areas. It renames many items, without deprecated aliases. For a cell outside the grid, most methods now return `None` instead of panicking or using another cell.
 
 ### Added
 
@@ -12,14 +12,21 @@ This version adds hex grids in 2D and 3D, shapes that cover several cells, and p
 - `GridRotation`, a rotation on a square or a hex grid
 - `CellShape`, a set of cells that moves and turns, such as a rectangle, a box or a hex disc. `RegularGrid::place` and `RegularGrid::place_clipped` return the cells that it covers
 - The module `pathfinding`, behind the feature of the same name: `astar`, `nearest` and `reachable`, for actors that implement the trait `Movement`
+- `Metric`, which counts distances. A diagonal can cost 1, 2, alternately 1 and 2, or its real length, on a layer and between layers
+- `sight::line` and `sight::has_line_of_sight`
+- `Area`: a ball, a ring, a cone, a line or a box, and their combinations. It can start at a cell, at a corner or from a body, and stop at obstacles
+- `EdgeData`, a value for each edge between two cells, such as a wall
+- The trait `Obstacles`, which says which cells and edges block something, and `obstacles::body_fits`
 - `IntoIterator` for `&GridData` and `&mut GridData`
 - `RegularGrid`: `contains`, `neighbours`, `walk`, `distance`, `is_looping_x`, `is_looping_y` and `is_looping_z`
 - `GridData`: `from_fn`, `map`, `as_slice`, `as_mut_slice`, and `data[index]`
-- `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at`, `check_looping` and the `Rotation` type
+- `CoordinateSystem`: `up`, `delta`, `distance`, `rotate`, `offset_at`, `tiling`, `exact_offset`, `check_looping` and the `Rotation` type
+- The module `cell_geometry`, with `Tiling` and `ExactOffset`, which a `CoordinateSystem` returns
 - The `Rotation` trait and `CartesianRotation`. Every rotation converts into a `GridRotation`
 - `serde` support for `CartesianDirection`
 - `Debug`, `PartialEq` and `Eq` for `RegularGrid` and `GridData`
 - `PartialEq`, `Eq` and `Hash` for `Cartesian2D` and `Cartesian3D`, and `Hash` for `GridDelta`
+- The manifest gives the oldest supported version of Rust, 1.95. The features `bevy` and `reflect` need 1.97.1, because Bevy does
 
 ### Fixed
 

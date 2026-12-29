@@ -1,5 +1,6 @@
 //! What makes one kind of grid different from another.
 
+use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::direction::GridDirection;
 use crate::position::{GridDelta, GridPosition};
 use crate::regular_grid::{OddRowCountError, RegularGrid};
@@ -51,6 +52,15 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     /// Returns the number of steps needed to move by `delta` from `from`, without obstacles.
     #[must_use]
     fn distance(&self, from: GridPosition, delta: GridDelta) -> u32;
+
+    /// Returns how the cells of a layer fit together.
+    #[must_use]
+    fn tiling(&self) -> Tiling;
+
+    /// Returns the exact difference between the centre of the cell `from` and the centre of the
+    /// cell at `delta` from it.
+    #[must_use]
+    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset;
 
     /// Turns `offset` around `axis`, counter-clockwise when seen from the side that `axis` points
     /// to. It does not change if `axis` has an empty

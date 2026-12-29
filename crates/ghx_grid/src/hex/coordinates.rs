@@ -40,6 +40,7 @@ use super::axial_position::AxialPosition;
 use super::direction::HexDirection;
 use super::rotation::HexRotation;
 use super::row_axis::{self, RowAxis};
+use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::coordinate_system::CoordinateSystem;
 use crate::position::{GridDelta, GridPosition};
 use crate::regular_grid::{OddRowCountError, RegularGrid};
@@ -138,6 +139,16 @@ impl CoordinateSystem for Hex2D {
     }
 
     #[inline]
+    fn tiling(&self) -> Tiling {
+        Tiling::Hex
+    }
+
+    #[inline]
+    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+        RowAxis::Y.exact_offset(from, delta)
+    }
+
+    #[inline]
     fn rotate(&self, offset: GridDelta, axis: HexDirection, rotation: HexRotation) -> GridDelta {
         RowAxis::Y.rotate(offset, axis, rotation)
     }
@@ -201,6 +212,16 @@ impl CoordinateSystem for Hex3D {
     #[inline]
     fn distance(&self, from: GridPosition, delta: GridDelta) -> u32 {
         RowAxis::Z.distance(from, delta)
+    }
+
+    #[inline]
+    fn tiling(&self) -> Tiling {
+        Tiling::Hex
+    }
+
+    #[inline]
+    fn exact_offset(&self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+        RowAxis::Z.exact_offset(from, delta)
     }
 
     #[inline]

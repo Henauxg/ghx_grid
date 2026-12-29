@@ -21,18 +21,24 @@
 //! assert_eq!(heights.get((8, 0)), None);
 //! ```
 
+pub mod area;
 pub mod cartesian;
+pub mod cell_geometry;
 pub mod cell_shape;
 pub mod coordinate_system;
 pub mod direction;
+pub mod edge_data;
 pub mod grid;
 pub mod grid_data;
 pub mod hex;
+pub mod metric;
+pub mod obstacles;
 #[cfg(feature = "pathfinding")]
 pub mod pathfinding;
 pub mod position;
 pub mod regular_grid;
 pub mod rotation;
+pub mod sight;
 
 /// Runs the examples of the README as tests.
 #[cfg(doctest)]

@@ -57,6 +57,37 @@ assert!(grid.place(GridPosition::new_xy(6, 2), &ogre, rotation).is_some());
 assert!(grid.place(GridPosition::new_xy(7, 2), &ogre, rotation).is_none());
 ```
 
+## Distances, sight and areas
+
+- `metric` counts distances. A diagonal can cost 1, 2, alternately 1 and 2, or its real length.
+- `sight` finds the cells on a straight line, and says whether something blocks this line.
+- `area` describes explosions, auras, cones and lines. They can start at a cell, at a corner or from a large body, and stop at obstacles.
+- `edge_data` stores a value for each edge between two cells, such as a wall or a door.
+- `obstacles` has the trait `Obstacles`, which says what blocks movement or sight on your map. `GridData<_, bool, _>` and `EdgeData<_, bool>` already implement it. A `RegularGrid` also implements it, and nothing blocks there.
+
+```rust
+use ghx_grid::area::{Area, Spread};
+use ghx_grid::cartesian::direction::CartesianDirection;
+use ghx_grid::edge_data::EdgeData;
+use ghx_grid::metric::{Diagonals, Metric};
+use ghx_grid::regular_grid::RegularGrid;
+use ghx_grid::sight;
+
+let grid = RegularGrid::new_cartesian_2d(8, 8);
+let explosion = Area::ball((2, 0), 2, Metric::new(Diagonals::Alternating));
+assert!(explosion.contains(&grid, (3, 0).into()));
+
+// A wall on the right of the cell (2, 0)
+let mut is_wall = EdgeData::new(grid, false);
+assert!(is_wall.set((2, 0), CartesianDirection::XForward, true));
+assert!(!sight::has_line_of_sight(&is_wall, (2, 0).into(), (3, 0).into()));
+
+let in_sight = explosion.clone().with_spread(Spread::InSight);
+assert!(!in_sight.contains(&is_wall, (3, 0).into()));
+let around_corners = explosion.with_spread(Spread::AroundCorners);
+assert!(around_corners.contains(&is_wall, (3, 0).into()));
+```
+
 ## Pathfinding
 
 The feature `pathfinding` adds the module of the same name. Implement its trait `Movement` to say which moves an actor can make and what they cost. Then call:
@@ -80,6 +111,8 @@ cargo run -p ghx_grid --features pathfinding --example pawn
 ## Cargo features
 
 *Find the list and description in [Cargo.toml](Cargo.toml)*
+
+The crate needs Rust 1.95. With the features `bevy` or `reflect`, it needs Rust 1.97.1.
 
 ## For Bevy users
 

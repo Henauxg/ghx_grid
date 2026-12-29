@@ -16,8 +16,8 @@ use ghx_grid::rotation::{GridRotation, Rotation};
 /// The height of one row, for cells that are 1 wide.
 const ROW_HEIGHT: f32 = 0.866_025_4;
 
-/// Returns the center of a cell that is 1 wide, in right-handed coordinates.
-fn center_2d(pos: GridPosition) -> [f32; 3] {
+/// Returns the centre of a cell that is 1 wide, in right-handed coordinates.
+fn centre_2d(pos: GridPosition) -> [f32; 3] {
     let shift = (pos.y % 2) as f32 / 2.0;
     [
         pos.x as f32 + shift,
@@ -26,8 +26,8 @@ fn center_2d(pos: GridPosition) -> [f32; 3] {
     ]
 }
 
-fn center_3d(pos: GridPosition) -> [f32; 3] {
-    let [x, y, z] = center_2d(GridPosition::new(pos.x, pos.z, pos.y));
+fn centre_3d(pos: GridPosition) -> [f32; 3] {
+    let [x, y, z] = centre_2d(GridPosition::new(pos.x, pos.z, pos.y));
     [x, z, y]
 }
 
@@ -73,11 +73,11 @@ fn each_side_points_60_degrees_further() {
         for (&side, &rotation) in Hex2D.directions().iter().zip(HexRotation::ALL) {
             let to = moved(in_2d, Hex2D.delta(in_2d, side, 1));
             let expected = turn_around_z([1.0, 0.0, 0.0], rotation.rad());
-            assert_near(offset_between(center_2d(in_2d), center_2d(to)), expected);
+            assert_near(offset_between(centre_2d(in_2d), centre_2d(to)), expected);
 
             let to = moved(in_3d, Hex3D.delta(in_3d, side, 1));
             let expected = turn_around_y([1.0, 0.0, 0.0], rotation.rad());
-            assert_near(offset_between(center_3d(in_3d), center_3d(to)), expected);
+            assert_near(offset_between(centre_3d(in_3d), centre_3d(to)), expected);
         }
         let up = moved(in_3d, Hex3D.delta(in_3d, HexDirection::Up, 1));
         assert_eq!(up, GridPosition::new(4, layer + 1, row));
@@ -90,14 +90,14 @@ fn each_side_points_60_degrees_further() {
 fn world_offset_2d(row: u32, offset: GridDelta) -> [f32; 3] {
     let anchor = GridPosition::new(20, row, 20);
     let to = moved(anchor, Hex2D.offset_at(anchor, offset));
-    offset_between(center_2d(anchor), center_2d(to))
+    offset_between(centre_2d(anchor), centre_2d(to))
 }
 
 /// Returns where an offset leads in the world, from a cell in the middle of a 3D grid.
 fn world_offset_3d(row: u32, offset: GridDelta) -> [f32; 3] {
     let anchor = GridPosition::new(20, 20, row);
     let to = moved(anchor, Hex3D.offset_at(anchor, offset));
-    offset_between(center_3d(anchor), center_3d(to))
+    offset_between(centre_3d(anchor), centre_3d(to))
 }
 
 fn small_offsets() -> impl Iterator<Item = GridDelta> {

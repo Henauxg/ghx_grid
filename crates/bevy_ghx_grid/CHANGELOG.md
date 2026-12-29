@@ -3,6 +3,7 @@
 ## Version 0.11.0 (unreleased)
 
 - Updated to `ghx_grid` v0.11.0. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the renamed types, such as `CartesianGrid`, which is now `RegularGrid`.
+- The manifest gives the oldest supported version of Rust, 1.97.1. Bevy 0.20 needs it
 - Added the feature `pathfinding`, which turns on the feature of the same name in `ghx_grid`
 - Renamed `DebugGridView::node_size` to `cell_size`, and the `node_size` parameter of the `get_translation_from_grid_*` functions in the same way
 - Fixed the markers, which were drawn twice in an app with one `GridDebugPlugin` for 2D grids and one for 3D grids

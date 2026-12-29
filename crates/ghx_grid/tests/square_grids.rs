@@ -10,6 +10,8 @@ use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::direction::GridDirection;
+#[cfg(feature = "serde")]
+use ghx_grid::edge_data::EdgeData;
 use ghx_grid::grid_data::GridData;
 use ghx_grid::position::{GridDelta, GridPosition};
 use ghx_grid::regular_grid::RegularGrid;
@@ -599,6 +601,9 @@ fn data_is_read_with_the_name_it_is_written_with() {
     type Grid = RegularGrid<Cartesian2D>;
     let error = <Grid as serde::Deserialize>::deserialize(StructName).unwrap_err();
     assert_eq!(error.to_string(), "RegularGrid");
+    type Edges = EdgeData<Cartesian2D, u8>;
+    let error = <Edges as serde::Deserialize>::deserialize(StructName).unwrap_err();
+    assert_eq!(error.to_string(), "EdgeData");
 }
 
 /// Checks both ways, so that a new name in the code cannot change the saved format.

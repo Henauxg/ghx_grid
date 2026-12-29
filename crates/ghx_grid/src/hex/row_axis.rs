@@ -8,6 +8,7 @@ use std::mem;
 
 use super::direction::HexDirection;
 use super::rotation::HexRotation;
+use crate::cell_geometry::ExactOffset;
 use crate::position::{GridDelta, GridPosition};
 
 /// The axis along which the rows follow each other. The layers use the other one.
@@ -65,6 +66,12 @@ impl RowAxis {
         let AxialDelta { q, r, layer } = self.axial_delta(self.is_odd_row(from), delta);
         let on_layer = q.abs().max(r.abs()).max((q + r).abs());
         u32::try_from(on_layer + layer.abs()).unwrap_or(u32::MAX)
+    }
+
+    #[inline]
+    pub(super) fn exact_offset(self, from: GridPosition, delta: GridDelta) -> ExactOffset {
+        let AxialDelta { q, r, layer } = self.axial_delta(self.is_odd_row(from), delta);
+        ExactOffset::new(2 * q + r, 3 * r, 2 * layer)
     }
 
     pub(super) fn rotate(

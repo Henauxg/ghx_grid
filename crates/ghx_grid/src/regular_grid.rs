@@ -484,25 +484,66 @@ impl<C: CoordinateSystem> RegularGrid<C> {
         offsets.map(move |&offset| self.offset(anchor, self.coord_system.offset_at(anchor, offset)))
     }
 
-    /// Returns the number of steps between two cells, without obstacles. The shortest way can cross
-    /// the edge of an axis that loops.
+    /// Returns the number of steps between two cells, without obstacles. The shortest way can go
+    /// around an axis that loops.
     ///
     /// Both cells must be in the grid. Otherwise, the result means nothing.
     #[must_use]
     pub fn distance(&self, from: GridPosition, to: GridPosition) -> u32 {
+        let distances = self
+            .deltas(from, to)
+            .map(|delta| self.coord_system.distance(from, delta));
+        distances.min().unwrap_or(u32::MAX)
+    }
+
+    /// Returns the changes in position that lead from one cell to another. There are several if an
+    /// axis loops.
+    pub(crate) fn deltas(
+        &self,
+        from: GridPosition,
+        to: GridPosition,
+    ) -> impl Iterator<Item = GridDelta> {
         let ways_x = ways_on_axis(from.x, to.x, self.size_x, self.looping_x);
         let ways_y = ways_on_axis(from.y, to.y, self.size_y, self.looping_y);
         let ways_z = ways_on_axis(from.z, to.z, self.size_z, self.looping_z);
-        let mut shortest = u32::MAX;
-        for dx in ways_x {
-            for dy in ways_y.clone() {
-                for dz in ways_z.clone() {
-                    let delta = GridDelta::new(dx, dy, dz);
-                    shortest = shortest.min(self.coord_system.distance(from, delta));
-                }
+        ways_x.flat_map(move |dx| {
+            let ways_z = ways_z.clone();
+            ways_y.clone().flat_map(move |dy| {
+                let deltas = ways_z.clone();
+                deltas.map(move |dz| GridDelta::new(dx, dy, dz))
+            })
+        })
+    }
+
+    /// Returns the cells of a box around `centre`, up to `half_size` cells away on each axis. If
+    /// `is_full_height` is true, the box takes every layer.
+    pub(crate) fn cells_around(
+        &self,
+        centre: GridPosition,
+        half_size: u32,
+        is_full_height: bool,
+    ) -> impl Iterator<Item = GridPosition> {
+        let is_vertical = |delta| self.coord_system.exact_offset(centre, delta).up != 0;
+        let half_size_on = |delta| {
+            if is_full_height && is_vertical(delta) {
+                u32::MAX
+            } else {
+                half_size
             }
-        }
-        shortest
+        };
+        let half_x = half_size_on(GridDelta::new(1, 0, 0));
+        let half_y = half_size_on(GridDelta::new(0, 1, 0));
+        let half_z = half_size_on(GridDelta::new(0, 0, 1));
+        let cells_x = cells_on_axis(centre.x, half_x, self.size_x, self.looping_x);
+        let cells_y = cells_on_axis(centre.y, half_y, self.size_y, self.looping_y);
+        let cells_z = cells_on_axis(centre.z, half_z, self.size_z, self.looping_z);
+        cells_z.flat_map(move |z| {
+            let cells_x = cells_x.clone();
+            cells_y.clone().flat_map(move |y| {
+                let cells_x = cells_x.clone();
+                cells_x.map(move |x| GridPosition::new(x, y, z))
+            })
+        })
     }
 
     /// Creates data where each cell has the default value.
@@ -544,8 +585,8 @@ fn move_on_axis(from: u32, delta: i32, size: u32, is_looping: bool) -> Option<u3
     u32::try_from(to).ok()
 }
 
-/// Returns the differences that lead from one coordinate to another: one, or one each way if the
-/// axis loops.
+/// Returns the differences that lead from one coordinate to another. If the axis loops, there is
+/// one each way, and a coordinate also leads to itself all the way around.
 fn ways_on_axis(
     from: u32,
     to: u32,
@@ -559,13 +600,33 @@ fn ways_on_axis(
     } else {
         None
     };
-    let (first, second) = match forward {
-        Some(forward) => (forward, Some(forward - size)),
-        None => (delta, None),
+    let (first, backward, around) = match forward {
+        Some(0) => (0, Some(-size), Some(size)),
+        Some(forward) => (forward, Some(forward - size), None),
+        None => (delta, None, None),
     };
     // Only a grid with too many cells on an axis can have a larger difference.
     let to_i32 = |way: i64| way.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-    iter::once(first).chain(second).map(to_i32)
+    let ways = iter::once(first).chain(backward).chain(around);
+    ways.map(to_i32)
+}
+
+/// Returns the coordinates up to `half_size` cells away from `centre`, each one once.
+fn cells_on_axis(
+    centre: u32,
+    half_size: u32,
+    size: u32,
+    is_looping: bool,
+) -> impl Iterator<Item = u32> + Clone {
+    let (centre, half_size, size) = (i64::from(centre), i64::from(half_size), i64::from(size));
+    let range = if is_looping && 2 * half_size < size {
+        centre - half_size..centre + half_size + 1
+    } else if is_looping {
+        0..size
+    } else {
+        (centre - half_size).max(0)..(centre + half_size + 1).min(size)
+    };
+    range.filter_map(move |cell| u32::try_from(cell.checked_rem_euclid(size)?).ok())
 }
 
 impl<C: CoordinateSystem> Grid<C> for RegularGrid<C> {

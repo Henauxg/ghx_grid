@@ -6,6 +6,7 @@ repository = "https://github.com/Henauxg/ghx_grid"
 documentation = "https://docs.rs/bevy_ghx_grid"
 readme = "README.md"
 edition = "2021"
+rust-version = "1.97.1"
 license = "MIT OR Apache-2.0"
 keywords = ["gamedev", "grid", "bevy"]
 categories = ["game-development"]

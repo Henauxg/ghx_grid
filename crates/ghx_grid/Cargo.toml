@@ -5,6 +5,7 @@ description = "Structures and utilities for 2D and 3D grids, square or hex"
 repository = "https://github.com/Henauxg/ghx_grid"
 documentation = "https://docs.rs/ghx_grid"
 edition = "2021"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 keywords = ["gamedev", "grid", "hex"]
 categories = ["game-development"]
