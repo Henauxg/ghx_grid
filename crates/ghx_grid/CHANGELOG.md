@@ -2,7 +2,7 @@
 
 ## Version 0.12.0 (not released)
 
-This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The index of a cell is now a type of its own.
+This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The index of a cell and the index of a direction are now types of their own.
 
 ### Added
 
@@ -17,8 +17,13 @@ This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosit
   - Read a `Vec` of your own with `values[index.get()]`, or use a `GridData` instead
 - `RegularGrid::indexes` and `GridData::indexes` return an iterator instead of a `Range`. If you need a range of numbers, use `0..grid.cell_count()`. Replace `grid.indexes().contains(&index)` with `index.get() < grid.cell_count()`
 - `CellIndex` has no `Default`, because the index 0 is a real cell. In a type that derives `Default`, use an `Option<CellIndex>`
-- `{:?}` prints an index as `CellIndex(4)` instead of `4`. `{}` still prints `4`
-- `serde` still writes an index as a number, and so does Bevy's reflection if the feature `serde` is on, as it is by default
+- `DirectionIndex` is a type of its own instead of another name for `usize`. Directions no longer convert into a number or an index with `from` or `into`. To update:
+  - Import the trait `direction::GridDirection`, and get the index of a direction with `direction.index()`
+  - Replace `usize::from(direction)` with `direction.index().get()`, for example to read the result of `neighbours_by_direction`
+  - In a direction type of your own, implement `GridDirection::index` instead of `Into<usize>`
+  - `DirectionIndex` has no `Default`, and does not support `serde` or `Reflect`. Store the direction itself, or its number
+- `{:?}` prints the index of a cell as `CellIndex(4)` instead of `4`, and the index of a direction as `DirectionIndex(4)`. `{}` still prints `4`
+- `serde` still writes the index of a cell as a number, and so does Bevy's reflection if the feature `serde` is on, as it is by default
 
 ### Fixed
 

@@ -48,6 +48,11 @@ pub enum HexDirection {
 }
 
 impl GridDirection for HexDirection {
+    #[inline]
+    fn index(self) -> DirectionIndex {
+        DirectionIndex::new(self as usize)
+    }
+
     fn opposite(&self) -> Self {
         match self {
             Self::Side0 => Self::Side3,
@@ -81,11 +86,5 @@ impl GridDirection for HexDirection {
             ],
             _ => &[],
         }
-    }
-}
-
-impl From<HexDirection> for DirectionIndex {
-    fn from(direction: HexDirection) -> Self {
-        direction as Self
     }
 }

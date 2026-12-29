@@ -18,7 +18,7 @@ pub trait CoordinateSystem: Default + Clone + Sync + Send + 'static {
     type Rotation: Rotation;
 
     /// Returns each direction that leads to a neighbour of a cell. The position of a direction in
-    /// this list is its [index](crate::direction::DirectionIndex).
+    /// this list is its [index](GridDirection::index).
     #[must_use]
     fn directions(&self) -> &'static [Self::Direction];
 

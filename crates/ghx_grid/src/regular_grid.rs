@@ -16,6 +16,7 @@ use crate::cartesian::coordinates::{Cartesian2D, Cartesian3D, CartesianCoordinat
 use crate::cartesian::direction::CartesianDirection;
 use crate::cell_shape::CellShape;
 use crate::coordinate_system::CoordinateSystem;
+use crate::direction::GridDirection;
 use crate::grid::{CellIndex, CellRef, Grid};
 use crate::grid_data::GridData;
 use crate::hex::coordinates::{Hex2D, Hex3D};
@@ -422,15 +423,15 @@ impl<C: CoordinateSystem> RegularGrid<C> {
         })
     }
 
-    /// Writes the neighbour of a cell in each direction into `neighbours`, at the index of the
-    /// direction, or `None` if there is no cell.
+    /// Writes the neighbour of a cell in each direction into `neighbours`, at the
+    /// [index](GridDirection::index) of the direction, or `None` if there is no cell.
     ///
     /// `neighbours` should have [`directions_count`](Self::directions_count) elements. The
     /// directions that do not fit are left out.
     pub fn neighbours_by_direction(&self, index: CellIndex, neighbours: &mut [Option<CellIndex>]) {
         let pos = self.pos_from_index(index);
         for &direction in self.coord_system.directions() {
-            if let Some(neighbour) = neighbours.get_mut(direction.into()) {
+            if let Some(neighbour) = neighbours.get_mut(direction.index().get()) {
                 *neighbour = pos
                     .and_then(|pos| self.step(pos, direction))
                     .map(|next| self.index_from_pos_unchecked(next));

@@ -33,6 +33,11 @@ pub enum CartesianDirection {
 }
 
 impl GridDirection for CartesianDirection {
+    #[inline]
+    fn index(self) -> DirectionIndex {
+        DirectionIndex::new(self as usize)
+    }
+
     fn opposite(&self) -> Self {
         match self {
             Self::XForward => Self::XBackward,
@@ -83,11 +88,5 @@ impl GridDirection for CartesianDirection {
                 Self::XBackward,
             ],
         }
-    }
-}
-
-impl From<CartesianDirection> for DirectionIndex {
-    fn from(direction: CartesianDirection) -> Self {
-        direction as Self
     }
 }

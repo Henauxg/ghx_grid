@@ -66,8 +66,9 @@ pub trait Grid<C: CoordinateSystem>: Clone {
     #[must_use]
     fn cell_count(&self) -> usize;
 
-    /// Writes the neighbour of a cell in each direction into `neighbours`, at the index of the
-    /// direction, or `None` if there is no cell.
+    /// Writes the neighbour of a cell in each direction into `neighbours`, at the
+    /// [index](crate::direction::GridDirection::index) of the direction, or `None` if there is no
+    /// cell.
     ///
     /// `neighbours` should have [`directions_count`](Self::directions_count) elements. The
     /// directions that do not fit are left out.

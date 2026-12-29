@@ -166,7 +166,7 @@ fn a_rotation_follows_the_directions_around_its_axis() {
 fn directions_are_listed_by_index() {
     assert_eq!(Hex2D.directions(), &Hex3D.directions()[..6]);
     for (index, &direction) in Hex3D.directions().iter().enumerate() {
-        assert_eq!(usize::from(direction), index);
+        assert_eq!(direction.index().get(), index);
         assert_ne!(direction.opposite(), direction);
         assert_eq!(direction.opposite().opposite(), direction);
     }

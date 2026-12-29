@@ -13,7 +13,7 @@ use bevy::reflect::Reflect;
 use serde::{Deserialize, Serialize};
 
 use crate::coordinate_system::CoordinateSystem;
-use crate::direction::{DirectionIndex, GridDirection};
+use crate::direction::GridDirection;
 use crate::grid::CellRef;
 use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
@@ -194,9 +194,8 @@ impl<C: CoordinateSystem, T> EdgeData<C, T> {
         };
         let index = self.grid.index_from_pos_unchecked(cell);
         let directions = self.grid.coord_system().directions();
-        let target: DirectionIndex = direction.into();
         let mut stored = directions.iter().filter(|other| is_stored(**other));
-        let rank = stored.position(|&other| other.into() == target)?;
+        let rank = stored.position(|&other| other.index() == direction.index())?;
         Some(index.get() * (directions.len() / 2) + rank)
     }
 }
@@ -204,8 +203,7 @@ impl<C: CoordinateSystem, T> EdgeData<C, T> {
 /// Returns whether the edge in this direction is stored with the cell that it leaves, instead of
 /// with the cell that it enters.
 fn is_stored<D: GridDirection>(direction: D) -> bool {
-    let index: DirectionIndex = direction.into();
-    index < direction.opposite().into()
+    direction.index() < direction.opposite().index()
 }
 
 fn value_count<C: CoordinateSystem>(grid: &RegularGrid<C>) -> usize {
