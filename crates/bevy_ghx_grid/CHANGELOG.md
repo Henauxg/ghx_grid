@@ -2,6 +2,10 @@
 
 ## Version 0.12.0 (not released)
 
+### Added
+
+- The example `explorer`, which shows paths, reachable cells and lines of sight on a square and a hex grid
+
 ### Changed
 
 - Updated `ghx_grid` to 0.12, which renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, and where the index is a type of its own. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update

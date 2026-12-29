@@ -127,6 +127,8 @@ Three examples print their result to the terminal:
 cargo run -p ghx_grid --features pathfinding --example pawn
 ```
 
+The example [`explorer`](https://github.com/Henauxg/ghx_grid/blob/main/crates/bevy_ghx_grid/examples/explorer.rs) of `bevy_ghx_grid` shows paths and reachable cells in a window.
+
 ## Cargo features
 
 *Find the list and description in [Cargo.toml](Cargo.toml)*

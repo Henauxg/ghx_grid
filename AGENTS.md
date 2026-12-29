@@ -8,7 +8,7 @@ The Rust standard is in `docs/standards/rust/README.md`.
 This repository is a Cargo workspace with two published crates:
 
 - `crates/ghx_grid`: grid structures and algorithms. It only depends on Bevy if the feature `bevy` or `reflect` is on.
-- `crates/bevy_ghx_grid`: the Bevy plugins. It exports `ghx_grid`.
+- `crates/bevy_ghx_grid`: the Bevy plugins. It exports `ghx_grid`. Its example `explorer` opens a window.
 
 The crate `benchmarks` measures the speed of `ghx_grid` and is not published. Run it before and after a change that can affect the speed. Its [README](benchmarks/README.md) says how.
 

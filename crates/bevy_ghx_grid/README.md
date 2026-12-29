@@ -44,6 +44,14 @@ let translation: Vec3 = view.layout().cell_centre(&grid, (3, 0, 5).into()).into(
   <img alt="debug_grid_and_markers" src="docs/assets/debug_grid_and_markers.png" width="60%">
 </p>
 
+## Example
+
+The example [`explorer`](examples/explorer.rs) shows a square and a hex grid, which start with the same map. It draws the path to the cell under the mouse, the cells that an actor can reach in 5 steps, and those that it sees. Click with the left button to move the actor, and with the right button to add or remove a wall:
+
+```sh
+cargo run -p bevy_ghx_grid --features pathfinding --example explorer
+```
+
 ## Cargo features
 
 *Find the list and description in [Cargo.toml](Cargo.toml)*
