@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.12.0 (not released)
+## Version 0.12.0 (2026-12-30)
 
 This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The indexes of cells, directions and rotations are now types of their own.
 
