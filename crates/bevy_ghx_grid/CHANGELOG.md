@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.13.0 (not released)
+## Version 0.13.0 (2027-01-01)
 
 ### Changed
 
