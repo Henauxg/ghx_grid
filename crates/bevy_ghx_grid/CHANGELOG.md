@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 0.13.0 (not released)
+
+### Changed
+
+- Updated `ghx_grid` to 0.13, which changes the arguments of `Area::cone` and `Area::line`. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
+
 ## Version 0.12.0 (2026-12-30)
 
 ### Added

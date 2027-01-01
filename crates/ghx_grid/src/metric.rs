@@ -174,7 +174,8 @@ fn straight_length(tiling: Tiling, offset: ExactOffset) -> u32 {
     round_up_root(squared_length.div_ceil(tiling.squared_cell().unsigned_abs()))
 }
 
-fn round_up_root(square: u128) -> u32 {
+/// Returns the square root, rounded up. It stops at the limit of a `u32`.
+pub(crate) fn round_up_root(square: u128) -> u32 {
     let root = square.isqrt();
     let rounded = if root * root < square { root + 1 } else { root };
     u32::try_from(rounded).unwrap_or(u32::MAX)

@@ -1,5 +1,26 @@
 # Changelog
 
+## Version 0.13.0 (not released)
+
+### Added
+
+- `area::ConeShape`, the width of a cone and the shape of its end, such as `ConeShape::QUARTER_CIRCLE`. For another width, create it from an `area::ConeRatio`
+- `area::Aim`, the direction and the length of a cone or a line
+
+### Changed
+
+- `Area::cone` and `Area::line` take an `Aim`, so that the origin and the cell `towards`, or the length and the width, cannot be swapped by mistake. `Area::cone` also takes a `ConeShape`, and `ConeShape::default()` gives the same cells as before. To update:
+
+| 0.12 | 0.13 |
+| --- | --- |
+| `Area::cone(origin, towards, length)` | `Area::cone(origin, Aim { towards, length }, ConeShape::default())` |
+| `Area::line(origin, towards, length, width)` | `Area::line(origin, Aim { towards, length }, width)` |
+
+If `towards` is a tuple, add `.into()`, such as `Aim { towards: (3, 4).into(), length: 6 }`.
+
+- With `serde`, a cone is saved with its shape. Formats with field names, such as JSON, can still read the cones saved by version 0.12. Formats without field names, such as `bincode`, cannot. Scenes of Bevy can still be read too
+- A cone or a line can contain wrong cells if an axis has more than 2^24 cells, instead of 2^28
+
 ## Version 0.12.0 (2026-12-30)
 
 This version renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, without deprecated aliases. The indexes of cells, directions and rotations are now types of their own.

@@ -7,7 +7,7 @@ use criterion::measurement::WallTime;
 use criterion::{
     criterion_group, criterion_main, BatchSize, BenchmarkGroup, BenchmarkId, Criterion,
 };
-use ghx_grid::area::{Area, Spread};
+use ghx_grid::area::{Aim, Area, ConeShape, Spread};
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::edge_data::EdgeData;
 use ghx_grid::grid::CellIndex;
@@ -202,7 +202,15 @@ struct ListCone;
 
 impl Measure for ListCone {
     fn run<C: CoordinateSystem>(&self, group: &mut BenchmarkGroup<'_, WallTime>, map: &Map<C>) {
-        let area = Area::cone(map.actor, map.cell_at(RADIUS), RADIUS).with_spread(Spread::InSight);
+        let area = Area::cone(
+            map.actor,
+            Aim {
+                towards: map.cell_at(RADIUS),
+                length: RADIUS,
+            },
+            ConeShape::default(),
+        )
+        .with_spread(Spread::InSight);
         group.bench_function(BenchmarkId::from_parameter(map.name), |bencher| {
             bencher.iter(|| area.cells(hint::black_box(map)).count());
         });

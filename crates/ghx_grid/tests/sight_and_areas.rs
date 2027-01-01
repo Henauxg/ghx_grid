@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::thread;
 
-use ghx_grid::area::{Area, AreaOrigin, Spread};
+use ghx_grid::area::{Aim, Area, AreaOrigin, ConeRatio, ConeShape, Spread};
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::cell_geometry::ExactOffset;
@@ -35,6 +35,15 @@ const SPREADS: [Spread; 3] = [
 type CellSet = BTreeSet<(u32, u32, u32)>;
 
 const MARGIN: f64 = 1e-9;
+
+fn aim(towards: impl Into<CellPosition>, length: u32) -> Aim {
+    let towards = towards.into();
+    Aim { towards, length }
+}
+
+fn cone_shape(width: u8, length: u8) -> Option<ConeShape> {
+    ConeShape::new(ConeRatio { width, length })
+}
 
 /// Where the centres of the cells are. A cell is 1 wide.
 trait World: CoordinateSystem {
@@ -394,8 +403,14 @@ fn nothing_is_seen_outside_the_grid() {
     let metric = Metric::new(Diagonals::One);
     assert!(!Area::ball(inside, 5, metric).contains(&grid, outside));
     assert!(Area::ball(outside, 5, metric).cells(&grid).next().is_none());
-    assert!(Area::cone(outside, inside, 5).cells(&grid).next().is_none());
-    assert!(Area::cone(inside, outside, 5).cells(&grid).next().is_none());
+    assert!(Area::cone(outside, aim(inside, 5), ConeShape::default())
+        .cells(&grid)
+        .next()
+        .is_none());
+    assert!(Area::cone(inside, aim(outside, 5), ConeShape::default())
+        .cells(&grid)
+        .next()
+        .is_none());
     assert_eq!(Area::cuboid(inside, (9, 9)).cells(&grid).count(), 4);
     assert!(!Area::cuboid(inside, (9, 9)).contains(&grid, outside));
 }
@@ -430,9 +445,13 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
             areas.push(Area::ring(origin.clone(), 2, 3, flat));
         }
         for &towards in cells.iter().step_by(5) {
-            areas.push(Area::cone(origin.clone(), towards, 3));
-            areas.push(Area::line(origin.clone(), towards, 4, 1));
-            areas.push(Area::line(origin.clone(), towards, 2, 3));
+            areas.push(Area::cone(
+                origin.clone(),
+                aim(towards, 3),
+                ConeShape::default(),
+            ));
+            areas.push(Area::line(origin.clone(), aim(towards, 4), 1));
+            areas.push(Area::line(origin.clone(), aim(towards, 2), 3));
         }
     }
     let ball = Area::ball(middle, 2, Metric::new(Diagonals::One));
@@ -440,7 +459,11 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
     areas.push(ball.clone().and(cuboid.clone()));
     areas.push(ball.clone().or(cuboid.clone()));
     areas.push(ball.clone().except(cuboid.clone()));
-    areas.push(cuboid.or(Area::cone(middle, (0, 0, 0), 4)).except(ball));
+    areas.push(
+        cuboid
+            .or(Area::cone(middle, aim((0, 0, 0), 4), ConeShape::default()))
+            .except(ball),
+    );
     areas
 }
 
@@ -584,13 +607,23 @@ fn a_large_area_lists_all_its_cells() {
             areas.push(Area::ring(middle, 1, 3, metric.with_vertical(None)));
         }
         for (x, y) in [(90, 80), (60, 80), (80, 60)] {
-            areas.push(Area::line(middle, (x, y, middle.2), 40, 20));
-            areas.push(Area::line(middle, (x, y, middle.2), 3, 80));
+            areas.push(Area::line(middle, aim((x, y, middle.2), 40), 20));
+            areas.push(Area::line(middle, aim((x, y, middle.2), 3), 80));
+            for (width, length) in [(1, 1), (2, 1), (5, 2), (1, 4)] {
+                let shape = cone_shape(width, length).unwrap();
+                for shape in [shape, shape.with_round_end()] {
+                    areas.push(Area::cone(middle, aim((x, y, middle.2), 30), shape));
+                }
+            }
         }
         // A side of this cone follows the columns of the hex grid, in which it covers most rows.
         for length in 70..80 {
             let (start, towards) = ((30, 10, middle.2), (43, 40, middle.2));
-            areas.push(Area::cone(start, towards, length));
+            areas.push(Area::cone(
+                start,
+                aim(towards, length),
+                ConeShape::default(),
+            ));
         }
         for area in areas {
             let cells = positions(grid).into_iter();
@@ -698,7 +731,7 @@ fn cones_and_lines_have_the_right_size() {
                 for length in [1, 3] {
                     let direction = minus(C::point(towards), C::point(origin));
                     // Returns how far a cell is along the direction, and beside it.
-                    let aim = |cell: CellPosition| {
+                    let measure = |cell: CellPosition| {
                         let offset = minus(C::point(cell), C::point(origin));
                         let forward = dot(offset, direction) / dot(direction, direction).sqrt();
                         let squared_sideways = dot(offset, offset) - forward * forward;
@@ -707,20 +740,23 @@ fn cones_and_lines_have_the_right_size() {
                     let is_in_front =
                         |forward: f64| forward > MARGIN && forward < f64::from(length) + MARGIN;
                     let cone = cells.iter().filter(|&&cell| {
-                        let (forward, sideways) = aim(cell);
+                        let (forward, sideways) = measure(cell);
                         is_in_front(forward) && sideways < forward / 2.0 + 1e-6
                     });
                     assert_eq!(
-                        set(Area::cone(origin, towards, length).cells(grid)),
+                        set(
+                            Area::cone(origin, aim(towards, length), ConeShape::default())
+                                .cells(grid)
+                        ),
                         set(cone.copied()),
                         "cone from {origin} to {towards}, {length} cells long"
                     );
                     let line = cells.iter().filter(|&&cell| {
-                        let (forward, sideways) = aim(cell);
+                        let (forward, sideways) = measure(cell);
                         is_in_front(forward) && sideways < 1.0 + 1e-6
                     });
                     assert_eq!(
-                        set(Area::line(origin, towards, length, 2).cells(grid)),
+                        set(Area::line(origin, aim(towards, length), 2).cells(grid)),
                         set(line.copied()),
                         "line from {origin} to {towards}, {length} cells long"
                     );
@@ -729,6 +765,89 @@ fn cones_and_lines_have_the_right_size() {
         }
     }
     on_each_kind_of_grid!(check);
+}
+
+#[test]
+fn a_cone_has_the_width_and_the_end_of_its_shape() {
+    fn check<C: World>(grid: &RegularGrid<C>) {
+        let cells = positions(grid);
+        let directions = grid.coord_system().directions();
+        let check_cones = |origin: &AreaOrigin, start: [f64; 3], towards: CellPosition| {
+            let direction = minus(C::point(towards), start);
+            for (width, length_of_width) in [(1, 1), (2, 1), (1, 3), (3, 2), (9, 1)] {
+                let half_width = f64::from(width) / f64::from(length_of_width) / 2.0;
+                let flat = cone_shape(width, length_of_width).unwrap();
+                for (shape, is_round) in [(flat, false), (flat.with_round_end(), true)] {
+                    for length in [1, 3, 4] {
+                        let end = f64::from(length) + MARGIN;
+                        let is_inside = |cell: CellPosition| {
+                            let offset = minus(C::point(cell), start);
+                            let forward = dot(offset, direction) / dot(direction, direction).sqrt();
+                            let squared_distance = dot(offset, offset);
+                            let sideways = (squared_distance - forward * forward).max(0.0).sqrt();
+                            forward > MARGIN
+                                && forward < end
+                                && sideways < forward * half_width + 1e-6
+                                && (!is_round || squared_distance.sqrt() < end)
+                        };
+                        let expected = cells.iter().copied().filter(|&cell| is_inside(cell));
+                        let cone = Area::cone(origin.clone(), aim(towards, length), shape);
+                        assert_eq!(set(cone.cells(grid)), set(expected), "{cone:?} on {grid}");
+                    }
+                }
+            }
+        };
+        let (mut corner_count, mut body_count) = (0, 0);
+        for &cell in cells.iter().step_by(5) {
+            let mut pairs = directions
+                .iter()
+                .flat_map(|&a| directions.iter().map(move |&b| (a, b)));
+            let corner = pairs.find_map(|(a, b)| {
+                let origin = AreaOrigin::corner(grid, cell, a, b)?;
+                let point = corner_point::<C>(cell, grid.step(cell, a)?, grid.step(cell, b)?);
+                Some((origin, point))
+            });
+            let other = cells[(cells.len() * 2 / 3 + cell.x as usize) % cells.len()];
+            let body = AreaOrigin::body([cell, other]);
+            for &towards in cells.iter().step_by(2) {
+                check_cones(&cell.into(), C::point(cell), towards);
+                if let Some((origin, point)) = &corner {
+                    check_cones(origin, *point, towards);
+                    corner_count += 1;
+                }
+                // The cone of a body starts at its closest cell.
+                let [near, far] =
+                    [cell, other].map(|cell| distance(C::point(cell), C::point(towards)));
+                if (near - far).abs() > MARGIN {
+                    let start = if near < far { cell } else { other };
+                    check_cones(&body, C::point(start), towards);
+                    body_count += 1;
+                }
+            }
+        }
+        assert!(
+            corner_count > 50 && body_count > 50,
+            "{corner_count}, {body_count}"
+        );
+    }
+    on_each_kind_of_grid!(check);
+}
+
+#[test]
+fn a_cone_shape_is_a_ratio_without_a_zero() {
+    for (width, length) in [(0, 1), (1, 0), (0, 0)] {
+        assert_eq!(cone_shape(width, length), None);
+    }
+    for (width, length) in [(1, 1), (7, 7), (255, 255)] {
+        assert_eq!(cone_shape(width, length), Some(ConeShape::default()));
+    }
+    let shape = cone_shape(2, 3).unwrap();
+    assert_eq!(cone_shape(168, 252), Some(shape));
+    assert_ne!(cone_shape(3, 2), Some(shape));
+    assert_ne!(shape.with_round_end(), shape);
+    assert_eq!(cone_shape(2, 1), Some(ConeShape::RIGHT_ANGLE));
+    let quarter_circle = ConeShape::RIGHT_ANGLE.with_round_end();
+    assert_eq!(ConeShape::QUARTER_CIRCLE, quarter_circle);
 }
 
 /// A cone or a line on a looping grid is the same as on a grid without loops that repeats the map
@@ -754,9 +873,12 @@ fn a_cone_on_a_looping_grid_goes_through_copies_of_the_map() {
                     let first =
                         |cell: CellPosition| CellPosition::new_xy(cell.x % size_x, cell.y % size_y);
                     let areas = |start, towards| {
+                        let triangle = cone_shape(2, 1).unwrap();
                         [
-                            Area::cone(start, towards, 5),
-                            Area::line(start, towards, 5, 1),
+                            Area::cone(start, aim(towards, 5), ConeShape::default()),
+                            Area::cone(start, aim(towards, 3), triangle),
+                            Area::cone(start, aim(towards, 4), triangle.with_round_end()),
+                            Area::line(start, aim(towards, 5), 1),
                         ]
                     };
                     let expected = areas(middle, towards);
@@ -794,11 +916,11 @@ fn a_line_goes_around_a_looping_axis_once() {
     let grid = grid.looping_x().looping_y();
     for towards in [(1, 0), (9, 0), (0, 1), (0, 9)] {
         for length in [9, 10, 11, 50] {
-            let line = Area::line((0, 0), towards, length, 1);
+            let line = Area::line((0, 0), aim(towards, length), 1);
             assert_eq!(line.cells(&grid).count(), 9, "{towards:?}, {length}");
         }
     }
-    let count = |towards| Area::line((0, 0), towards, 20, 1).cells(&grid).count();
+    let count = |towards| Area::line((0, 0), aim(towards, 20), 1).cells(&grid).count();
     assert_eq!(count((1, 2)), count((9, 8)));
 }
 
@@ -808,7 +930,7 @@ fn a_bolt_stops_at_a_pillar_on_a_looping_grid() {
     let mut is_pillar = grid.looping_x().looping_y().new_grid_data(false);
     assert!(is_pillar.set((2, 0), true));
     for spread in [Spread::InSight, Spread::AroundCorners] {
-        let bolt = Area::line((0, 0), (1, 0), 8, 1).with_spread(spread);
+        let bolt = Area::line((0, 0), aim((1, 0), 8), 1).with_spread(spread);
         let cells = [(1, 0), (2, 0)].map(Into::into);
         assert!(bolt.cells(&is_pillar).eq(cells));
     }
@@ -822,7 +944,7 @@ fn a_body_reaches_further_than_its_anchor() {
     assert_eq!(aura.cells(&grid).count(), 9 + 4 * 3);
 
     // The breath starts at the cell (5, 4), which is the closest to its aim.
-    let breath = Area::line(body, (8, 4), 2, 1);
+    let breath = Area::line(body, aim((8, 4), 2), 1);
     assert!(breath.cells(&grid).eq([(6, 4), (7, 4)].map(Into::into)));
 }
 
@@ -848,7 +970,9 @@ fn a_corner_is_between_the_cells_around_it() {
     assert!(AreaOrigin::corner(&grid, (8, 3), right, top).is_none());
 
     // This cone is symmetric around the diagonal.
-    let cone: Vec<_> = Area::cone(corner, (6, 6), 4).cells(&grid).collect();
+    let cone: Vec<_> = Area::cone(corner, aim((6, 6), 4), ConeShape::default())
+        .cells(&grid)
+        .collect();
     assert!(cone.contains(&(4, 4).into()) && !cone.contains(&(3, 3).into()));
     assert!(cone
         .iter()
@@ -870,6 +994,16 @@ fn a_corner_is_between_the_cells_around_it() {
     assert!(corner(HexDirection::Side0, HexDirection::Up).is_none());
 }
 
+/// Returns the corner of a cell between two neighbours.
+fn corner_point<C: World>(cell: CellPosition, a: CellPosition, b: CellPosition) -> [f64; 3] {
+    // The corner of a hex is the middle of three centres, and the corner of a square is the middle
+    // of two that are opposite.
+    let (centre, a, b) = (C::point(cell), C::point(a), C::point(b));
+    let is_hex = (distance(a, b) - 1.0).abs() < MARGIN;
+    let parts = if is_hex { 3.0 } else { 2.0 };
+    [0, 1, 2].map(|i| centre[i] + (a[i] + b[i] - 2.0 * centre[i]) / parts)
+}
+
 #[test]
 fn a_corner_sees_like_a_point() {
     fn check<C: World>(grid: &RegularGrid<C>) {
@@ -889,12 +1023,7 @@ fn a_corner_sees_like_a_point() {
                 continue;
             };
             corner_count += 1;
-            // The corner of a hex is the middle of three centres, and the corner of a square is the
-            // middle of two that are opposite.
-            let (centre, a, b) = (C::point(cell), C::point(next_a), C::point(next_b));
-            let is_hex = (distance(a, b) - 1.0).abs() < MARGIN;
-            let parts = if is_hex { 3.0 } else { 2.0 };
-            let corner = [0, 1, 2].map(|i| centre[i] + (a[i] + b[i] - 2.0 * centre[i]) / parts);
+            let corner = corner_point::<C>(cell, next_a, next_b);
 
             let everywhere = Area::ball(origin, 100, Metric::new(Diagonals::One));
             let everywhere = everywhere.with_spread(Spread::InSight);
@@ -928,16 +1057,30 @@ fn extreme_values_do_not_overflow() {
         assert!(metric.distance(&grid, start, end) >= i32::MAX as u32 - 1);
         assert!(Area::ball(start, u32::MAX, metric).contains(&grid, end));
     }
-    assert!(!Area::cone(start, end, 1).contains(&grid, start));
-    let _ = Area::cone(start, end, u32::MAX).contains(&grid, end);
-    let _ = Area::line(start, end, u32::MAX, u32::MAX).contains(&grid, end);
+    assert!(!Area::cone(start, aim(end, 1), ConeShape::default()).contains(&grid, start));
+    let _ = Area::cone(start, aim(end, u32::MAX), ConeShape::default()).contains(&grid, end);
+    let widest = cone_shape(255, 1).unwrap();
+    for shape in [widest, widest.with_round_end()] {
+        let _ = Area::cone(start, aim(end, u32::MAX), shape).contains(&grid, end);
+    }
+    let _ = Area::line(start, aim(end, u32::MAX), u32::MAX).contains(&grid, end);
+
+    // The side of this cone is at 253 rows for 763 columns.
+    let size = 1 << 24;
+    let end = size - 1;
+    let shape = cone_shape(255, 254).unwrap();
+    let cone = Area::cone((0, 0), aim((end, end), u32::MAX), shape);
+    let row = (u64::from(end) * 253 / 763) as u32;
+    let grid = RegularGrid::new_cartesian_2d(size, size);
+    assert!(cone.contains(&grid, (end, row + 1).into()));
+    assert!(!cone.contains(&grid, (end, row).into()));
 
     let grid = RegularGrid::new_hex_2d(4, 4).looping_x();
     let all = Area::ball((1, 1), u32::MAX, Metric::new(Diagonals::StraightLine));
     assert_eq!(all.cells(&grid).count(), 16);
     let all = Area::cuboid((0, 0, 0), (u32::MAX, u32::MAX, u32::MAX));
     assert_eq!(all.cells(&grid).count(), 16);
-    let line = Area::line((0, 0), (2, 0), u32::MAX, u32::MAX);
+    let line = Area::line((0, 0), aim((2, 0), u32::MAX), u32::MAX);
     assert!(line.contains(&grid, (2, 0).into()));
 }
 
@@ -946,9 +1089,10 @@ fn extreme_values_do_not_overflow() {
 fn the_saved_format_does_not_change() {
     let metric = Metric::new(Diagonals::Alternating).with_vertical(None);
     let ring = Area::ring((1, 2), 0, 3, metric).with_spread(Spread::InSight);
+    let quarter_circle = cone_shape(2, 1).unwrap().with_round_end();
     let area = ring
-        .and(Area::cone((1, 2), (3, 4), 5))
-        .or(Area::line((1, 2), (3, 4), 5, 6))
+        .and(Area::cone((1, 2), aim((3, 4), 5), quarter_circle))
+        .or(Area::line((1, 2), aim((3, 4), 5), 6))
         .except(Area::cuboid((1, 2), (3, 4)));
     let json = concat!(
         r#"{"kind":{"All":{"included":[{"kind":{"Any":[{"kind":{"All":{"included":["#,
@@ -957,7 +1101,8 @@ fn the_saved_format_does_not_change() {
         r#""metric":{"diagonals":"Alternating","vertical":null}}},"spread":"InSight"}}},"#,
         r#"{"kind":{"FromOrigin":{"origin":{"kind":{"Body":[{"x":1,"y":2,"z":0}]}},"#,
         r#""shape":{"Cone":{"towards":{"x":3,"y":4,"z":0},"#,
-        r#""length":5}},"spread":"ThroughObstacles"}}}],"excluded":[]}}},"#,
+        r#""length":5,"shape":{"width":2,"length":1,"end":"Round"}}},"#,
+        r#""spread":"ThroughObstacles"}}}],"excluded":[]}}},"#,
         r#"{"kind":{"FromOrigin":{"origin":{"kind":{"Body":[{"x":1,"y":2,"z":0}]}},"#,
         r#""shape":{"Line":{"towards":{"x":3,"y":4,"z":0},"#,
         r#""length":5,"width":6}},"spread":"ThroughObstacles"}}}]}}],"#,
@@ -966,10 +1111,94 @@ fn the_saved_format_does_not_change() {
     assert_eq!(serde_json::to_string(&area).unwrap(), json);
     assert_eq!(serde_json::from_str::<Area>(json).unwrap(), area);
 
+    let aim_json = r#"{"towards":{"x":3,"y":4,"z":0},"length":5}"#;
+    assert_eq!(serde_json::to_string(&aim((3, 4), 5)).unwrap(), aim_json);
     let spreads = r#"["ThroughObstacles","InSight","AroundCorners"]"#;
     assert_eq!(serde_json::to_string(&SPREADS).unwrap(), spreads);
     let diagonals = r#"["One","Alternating","Two","StraightLine"]"#;
     assert_eq!(serde_json::to_string(&DIAGONALS).unwrap(), diagonals);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reading_a_cone_checks_its_shape() {
+    let read = |shape: &str| {
+        let json = format!(
+            r#"{{"kind":{{"FromOrigin":{{"origin":{{"kind":{{"Body":[{{"x":1,"y":2,"z":0}}]}}}},
+            "shape":{{"Cone":{{"towards":{{"x":3,"y":4,"z":0}},"length":5{shape}}}}},
+            "spread":"ThroughObstacles"}}}}}}"#
+        );
+        serde_json::from_str::<Area>(&json)
+    };
+    let cone = |shape| Area::cone((1, 2), aim((3, 4), 5), shape);
+    // Version 0.12 saved no shape.
+    assert_eq!(read("").unwrap(), cone(ConeShape::default()));
+    let shape = cone_shape(2, 1).unwrap();
+    let equal_shape = r#","shape":{"width":4,"length":2,"end":"Flat"}"#;
+    assert_eq!(read(equal_shape).unwrap(), cone(shape));
+    for numbers in [r#""width":0,"length":1"#, r#""width":1,"length":0"#] {
+        let error = read(&format!(r#","shape":{{{numbers},"end":"Flat"}}"#)).unwrap_err();
+        assert!(error.to_string().contains("cannot be 0"), "{error}");
+    }
+}
+
+/// The name of a struct is part of some formats, such as RON.
+#[cfg(feature = "serde")]
+#[test]
+fn a_cone_shape_is_read_under_its_own_name() {
+    use serde::de::value::Error;
+    use serde::de::{Deserialize, Deserializer, Error as _, Visitor};
+
+    /// Fails with the name of the struct that it has to read.
+    struct NameReader;
+
+    impl<'de> Deserializer<'de> for NameReader {
+        type Error = Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
+            Err(Error::custom("not a struct"))
+        }
+
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            name: &'static str,
+            _: &'static [&'static str],
+            _: V,
+        ) -> Result<V::Value, Error> {
+            Err(Error::custom(name))
+        }
+
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+            option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier
+            ignored_any
+        }
+    }
+
+    let error = ConeShape::deserialize(NameReader).unwrap_err();
+    assert_eq!(error.to_string(), "ConeShape");
+}
+
+/// The scenes of Bevy use this format.
+#[cfg(all(feature = "reflect", feature = "serde"))]
+#[test]
+fn a_reflected_cone_without_a_shape_has_the_default_one() {
+    use bevy::reflect::serde::{ReflectDeserializer, ReflectSerializer};
+    use bevy::reflect::{FromReflect, TypeRegistry};
+    use serde::de::DeserializeSeed;
+
+    let mut registry = TypeRegistry::new();
+    registry.register::<Area>();
+    let cone = Area::cone((1, 2), aim((3, 4), 5), ConeShape::default());
+    let json = serde_json::to_string(&ReflectSerializer::new(&cone, &registry)).unwrap();
+    let shape = r#","shape":{"width":1,"length":1,"end":"Flat"}"#;
+    assert!(json.contains(shape), "{json}");
+    for json in [json.clone(), json.replace(shape, "")] {
+        let mut deserializer = serde_json::Deserializer::from_str(&json);
+        let reflected = ReflectDeserializer::new(&registry).deserialize(&mut deserializer);
+        let read = Area::from_reflect(reflected.unwrap().as_partial_reflect());
+        assert_eq!(read.as_ref(), Some(&cone), "{json}");
+    }
 }
 
 #[cfg(feature = "serde")]

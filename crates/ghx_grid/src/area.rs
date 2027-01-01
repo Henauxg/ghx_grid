@@ -4,6 +4,7 @@
 //! any cell, and stop at obstacles.
 
 use std::cell::OnceCell;
+use std::num::NonZeroU8;
 use std::slice;
 
 #[cfg(feature = "bevy")]
@@ -19,7 +20,7 @@ use crate::cell_geometry::{ExactOffset, Tiling};
 use crate::cell_set::CellSet;
 use crate::coordinate_system::CoordinateSystem;
 use crate::field_of_view::FieldOfView;
-use crate::metric::Metric;
+use crate::metric::{self, Metric};
 use crate::obstacles::Obstacles;
 use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
@@ -193,6 +194,214 @@ pub enum Spread {
     AroundCorners,
 }
 
+/// Where a [cone](Area::cone) or a [line](Area::line) goes, and how far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "bevy", derive(Component))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Aim {
+    /// The cell that gives the direction. It can be closer or further away than `length`.
+    pub towards: CellPosition,
+    /// The length, in cells.
+    pub length: u32,
+}
+
+/// The width of a [cone](Area::cone) and the shape of its end.
+///
+/// By default, the width of a cone at each distance from its origin is equal to this distance, and
+/// its end is flat.
+///
+/// ```
+/// use ghx_grid::area::{Aim, Area, ConeRatio, ConeShape};
+/// use ghx_grid::regular_grid::RegularGrid;
+///
+/// let grid = RegularGrid::new_cartesian_2d(20, 20);
+/// let aim = Aim { towards: (1, 10).into(), length: 6 };
+/// let count = |shape| Area::cone((0, 10), aim, shape).cells(&grid).count();
+/// assert_eq!(count(ConeShape::default()), 24);
+/// assert_eq!(count(ConeShape::RIGHT_ANGLE), 48);
+/// assert_eq!(count(ConeShape::QUARTER_CIRCLE), 32);
+///
+/// // The compiler checks the numbers of a constant.
+/// const NARROW: ConeShape =
+///     ConeShape::new(ConeRatio { width: 1, length: 2 }).expect("no number is 0");
+/// assert_eq!(count(NARROW), 12);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "bevy", derive(Component))]
+#[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "SavedConeShape"))]
+pub struct ConeShape {
+    /// The width at the distance `length`. The fraction `width / length` is in its lowest terms, so
+    /// that equal shapes have equal numbers.
+    width: NonZeroU8,
+    length: NonZeroU8,
+    end: ConeEnd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+enum ConeEnd {
+    /// The end is at a right angle to the direction of the cone.
+    Flat,
+    /// The end has the same distance from the origin everywhere.
+    Round,
+}
+
+/// A [`ConeShape`] before its numbers are checked.
+#[cfg(feature = "serde")]
+#[derive(Deserialize)]
+// Some formats, such as RON, can write the name of a struct and check it when they read it.
+#[serde(rename = "ConeShape")]
+struct SavedConeShape {
+    width: u8,
+    length: u8,
+    end: ConeEnd,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<SavedConeShape> for ConeShape {
+    type Error = &'static str;
+
+    fn try_from(saved: SavedConeShape) -> Result<Self, Self::Error> {
+        let SavedConeShape { width, length, end } = saved;
+        let shape = Self::new(ConeRatio { width, length });
+        let shape = shape.ok_or("the width and the length of the shape of a cone cannot be 0")?;
+        Ok(Self { end, ..shape })
+    }
+}
+
+/// How fast a cone gets wider: it is `width` cells wide at a distance of `length` cells from its
+/// origin, and grows in this way over its whole length.
+///
+/// | Width | Length | Angle between the sides |
+/// | --- | --- | --- |
+/// | 1 | 2 | 28° |
+/// | 1 | 1 | 53° |
+/// | 2 | 1 | 90° |
+/// | 4 | 1 | 127° |
+///
+/// The angle is always less than 180°.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ConeRatio {
+    /// The width of the cone at the distance `length`.
+    pub width: u8,
+    /// The distance from the origin at which the cone has this width. It is not the length of the
+    /// cone.
+    pub length: u8,
+}
+
+impl ConeShape {
+    /// A cone whose width at each distance from its origin is twice this distance, with a flat end.
+    /// Its sides are at a right angle.
+    pub const RIGHT_ANGLE: Self = Self {
+        width: NonZeroU8::MIN.saturating_add(1),
+        length: NonZeroU8::MIN,
+        end: ConeEnd::Flat,
+    };
+
+    /// A cone with a right angle between its sides, and a round end.
+    pub const QUARTER_CIRCLE: Self = Self::RIGHT_ANGLE.with_round_end();
+
+    /// Creates a shape with a flat end. Equal ratios, such as 4 / 2 and 2 / 1, give equal shapes.
+    ///
+    /// Returns `None` if one of the numbers is 0. In a constant, `expect` checks this when the
+    /// program is compiled.
+    #[must_use]
+    pub const fn new(ratio: ConeRatio) -> Option<Self> {
+        let ConeRatio { width, length } = ratio;
+        let divisor = greatest_common_divisor(width, length);
+        let Some(width) = divide(width, divisor) else {
+            return None;
+        };
+        let Some(length) = divide(length, divisor) else {
+            return None;
+        };
+        Some(Self {
+            width,
+            length,
+            end: ConeEnd::Flat,
+        })
+    }
+
+    /// Makes the end round: no cell is further away from the origin than the length of the cone, in
+    /// a straight line.
+    ///
+    /// With a flat end, the cells at the sides of the end are further away than those in the
+    /// middle.
+    #[must_use]
+    pub const fn with_round_end(self) -> Self {
+        Self {
+            end: ConeEnd::Round,
+            ..self
+        }
+    }
+
+    /// Returns the squared cosine of the angle on each side.
+    fn squared_cosine(self) -> SquaredCosine {
+        // The tangent is half the width divided by the length.
+        let square = |number: NonZeroU8| u32::from(number.get()).pow(2);
+        let forward = 4 * square(self.length);
+        SquaredCosine {
+            numerator: forward,
+            denominator: forward + square(self.width),
+        }
+    }
+
+    /// Returns the largest distance from the origin in a cone, in a straight line and rounded up.
+    fn max_distance(self, length: u32) -> u32 {
+        match self.end {
+            ConeEnd::Round => length,
+            // The sides are longer than the middle.
+            ConeEnd::Flat => {
+                let SquaredCosine {
+                    numerator,
+                    denominator,
+                } = self.squared_cosine();
+                let squared_length = u128::from(length) * u128::from(length);
+                let squared_side = squared_length * u128::from(denominator);
+                metric::round_up_root(squared_side.div_ceil(u128::from(numerator)))
+            }
+        }
+    }
+}
+
+impl Default for ConeShape {
+    /// At each distance from the origin, as wide as this distance, with a flat end.
+    fn default() -> Self {
+        Self {
+            width: NonZeroU8::MIN,
+            length: NonZeroU8::MIN,
+            end: ConeEnd::Flat,
+        }
+    }
+}
+
+/// The squared cosine of an angle, as a fraction.
+#[derive(Clone, Copy)]
+struct SquaredCosine {
+    numerator: u32,
+    denominator: u32,
+}
+
+/// Returns 0 if both numbers are 0.
+const fn greatest_common_divisor(mut a: u8, mut b: u8) -> u8 {
+    while let Some(rest) = a.checked_rem(b) {
+        (a, b) = (b, rest);
+    }
+    a
+}
+
+/// Returns `None` if the divisor or the result is 0.
+const fn divide(number: u8, divisor: u8) -> Option<NonZeroU8> {
+    match number.checked_div(divisor) {
+        Some(result) => NonZeroU8::new(result),
+        None => None,
+    }
+}
+
 /// A set of cells described by its geometry.
 ///
 /// An area is only a description: it does not contain a list of cells, and does not depend on a
@@ -226,7 +435,7 @@ pub enum Spread {
 ///
 /// If the origin is outside the grid, the area is empty. A cone or a line is also empty if the cell
 /// at which it aims is outside the grid, and it can contain wrong cells if an axis has more than
-/// 2^28 cells.
+/// 2^24 cells.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 #[cfg_attr(
@@ -273,6 +482,10 @@ enum Shape {
     Cone {
         towards: CellPosition,
         length: u32,
+        /// Missing in the areas saved before version 0.13.
+        #[cfg_attr(feature = "serde", serde(default))]
+        #[cfg_attr(feature = "reflect", reflect(default))]
+        shape: ConeShape,
     },
     Line {
         towards: CellPosition,
@@ -294,30 +507,35 @@ impl Area {
         Self::from_origin(origin, Shape::Ring { min, max, metric })
     }
 
-    /// Creates a cone from `origin` in the direction of the cell `towards`. At each distance, it is
-    /// as wide as this distance, up to `length` cells.
+    /// Creates a cone from `origin`. `shape` says how wide it is, and whether its end is flat or
+    /// round. With the default shape, its width at each distance from the origin is equal to this
+    /// distance, and its end is flat.
     ///
-    /// The cone of a body starts at its cell that is the closest to `towards`. It does not contain
-    /// this cell. If `towards` is the origin, or a cell of the body, the cone is empty.
+    /// On a 3D grid, the cone is round around its direction.
+    ///
+    /// The cone of a body starts at its cell that is the closest to `aim.towards`. It does not
+    /// contain this cell. If `aim.towards` is the origin, or a cell of the body, the cone is empty.
     ///
     /// Cells that are neighbours on a diagonal are more than 1 cell apart, so a cone of length 1
-    /// from the centre of a cell in the direction of a diagonal is empty.
+    /// with the default shape, from the centre of a cell in the direction of a diagonal, is empty.
     ///
-    /// If an axis loops, the cone goes the shortest way to `towards`. If it is about as long as
-    /// this axis or longer, it goes around it about once, and its last cells can depend on which
-    /// cell is given for a corner.
+    /// If an axis loops, the cone goes the shortest way to `aim.towards`. If its length or its
+    /// width is about as long as this axis or longer, it goes around it about once, and its last
+    /// cells can depend on which cell is given for a corner.
     #[must_use]
-    pub fn cone(
-        origin: impl Into<AreaOrigin>,
-        towards: impl Into<CellPosition>,
-        length: u32,
-    ) -> Self {
-        let towards = towards.into();
-        Self::from_origin(origin, Shape::Cone { towards, length })
+    pub fn cone(origin: impl Into<AreaOrigin>, aim: Aim, shape: ConeShape) -> Self {
+        let Aim { towards, length } = aim;
+        Self::from_origin(
+            origin,
+            Shape::Cone {
+                towards,
+                length,
+                shape,
+            },
+        )
     }
 
-    /// Creates a line from `origin` in the direction of the cell `towards`, which can be longer or
-    /// shorter than the distance to this cell. `length` and `width` are numbers of cells.
+    /// Creates a line from `origin` that is `width` cells wide.
     ///
     /// From the centre of a cell, the line covers the same number of cells on both sides, so a
     /// width of 2 covers 3 cells. From a corner, it covers 2.
@@ -326,20 +544,15 @@ impl Area {
     /// cell, a line of length 1 in the direction of a diagonal does not reach the next cell on this
     /// diagonal, and is empty if its width is less than 2.
     ///
-    /// The line of a body starts at its cell that is the closest to `towards`. It does not contain
-    /// this cell. If `towards` is the origin, or a cell of the body, the line is empty.
+    /// The line of a body starts at its cell that is the closest to `aim.towards`. It does not
+    /// contain this cell. If `aim.towards` is the origin, or a cell of the body, the line is empty.
     ///
-    /// If an axis loops, the line goes the shortest way to `towards`. If it is about as long as
+    /// If an axis loops, the line goes the shortest way to `aim.towards`. If it is about as long as
     /// this axis or longer, it goes around it about once, and its last cells can depend on which
     /// cell is given for a corner.
     #[must_use]
-    pub fn line(
-        origin: impl Into<AreaOrigin>,
-        towards: impl Into<CellPosition>,
-        length: u32,
-        width: u32,
-    ) -> Self {
-        let towards = towards.into();
+    pub fn line(origin: impl Into<AreaOrigin>, aim: Aim, width: u32) -> Self {
+        let Aim { towards, length } = aim;
         Self::from_origin(
             origin,
             Shape::Line {
@@ -564,7 +777,7 @@ enum AreaOnMap<'area, C: CoordinateSystem> {
     Shape {
         grid: &'area RegularGrid<C>,
         origin: &'area AreaOrigin,
-        shape: Shape,
+        shape: &'area Shape,
         spread: Spread,
         geometry: OnceCell<Geometry<'area, C>>,
         /// The cells that the shape reaches around corners.
@@ -594,7 +807,7 @@ impl<'area, C: CoordinateSystem> AreaOnMap<'area, C> {
             } => Self::Shape {
                 grid,
                 origin,
-                shape: *shape,
+                shape,
                 spread: *spread,
                 geometry: OnceCell::new(),
                 reached: OnceCell::new(),
@@ -628,7 +841,7 @@ impl<'area, C: CoordinateSystem> AreaOnMap<'area, C> {
                 geometry,
                 reached,
             } => {
-                let geometry = geometry.get_or_init(|| Geometry::new(grid, origin, *shape));
+                let geometry = geometry.get_or_init(|| Geometry::new(grid, origin, **shape));
                 if !geometry.contains(cell) {
                     return Some(false);
                 }
@@ -715,9 +928,9 @@ struct Beam {
     start: Viewpoint,
     /// The way from the start to the cell at which it aims.
     direction: ExactOffset,
-    length: u32,
-    width: BeamWidth,
     limits: BeamLimits,
+    /// A distance from the start, in a straight line, that no cell of the beam exceeds.
+    max_distance: u32,
 }
 
 /// What [`Beam::covers`] compares for each cell. The distances are multiplied by the length of the
@@ -727,26 +940,48 @@ struct BeamLimits {
     squared_direction: i128,
     /// The largest distance along the direction.
     max_forward: i128,
-    /// The largest value of 4 times the squared distance to the middle of a line. For a cone,
-    /// it is 0 and nothing reads it.
-    max_sideways: i128,
+    sides: SideLimits,
+}
+
+#[derive(Clone, Copy)]
+enum SideLimits {
+    Cone {
+        /// For the angle on each side.
+        squared_cosine: SquaredCosine,
+        /// The largest squared distance from the start, which is not multiplied.
+        max_squared_distance: i128,
+    },
+    Line {
+        /// The largest value of 4 times the squared distance to the middle of the line.
+        max_sideways: i128,
+    },
 }
 
 impl BeamLimits {
     fn new(tiling: Tiling, direction: ExactOffset, length: u32, width: BeamWidth) -> Self {
         let squared_direction = tiling.dot(direction, direction);
-        let squared_cell = tiling.squared_cell().saturating_mul(squared_direction);
         let squared_cells = |count: u32| {
             let count = i128::from(count);
-            squared_cell.saturating_mul(count * count)
+            tiling.squared_cell().saturating_mul(count * count)
+        };
+        let multiplied =
+            |squared_distance: i128| squared_distance.saturating_mul(squared_direction);
+        let sides = match width {
+            BeamWidth::Growing(shape) => SideLimits::Cone {
+                squared_cosine: shape.squared_cosine(),
+                max_squared_distance: match shape.end {
+                    ConeEnd::Flat => i128::MAX,
+                    ConeEnd::Round => squared_cells(length),
+                },
+            },
+            BeamWidth::Cells(width) => SideLimits::Line {
+                max_sideways: multiplied(squared_cells(width)),
+            },
         };
         Self {
             squared_direction,
-            max_forward: squared_cells(length).isqrt(),
-            max_sideways: match width {
-                BeamWidth::Growing => 0,
-                BeamWidth::Cells(width) => squared_cells(width),
-            },
+            max_forward: multiplied(squared_cells(length)).isqrt(),
+            sides,
         }
     }
 }
@@ -754,7 +989,7 @@ impl BeamLimits {
 #[derive(Clone, Copy)]
 enum BeamWidth {
     /// The width of a cone, which grows with the distance.
-    Growing,
+    Growing(ConeShape),
     /// The width of a line, in cells.
     Cells(u32),
 }
@@ -769,15 +1004,18 @@ impl Beam {
         width: BeamWidth,
     ) -> Option<Self> {
         let tiling = grid.coord_system().tiling();
+        let max_distance = match width {
+            BeamWidth::Growing(shape) => shape.max_distance(length),
+            BeamWidth::Cells(width) => length.saturating_add(width / 2).saturating_add(1),
+        };
         let mut beams = Vec::new();
         for &start in viewpoints {
             start.for_each_way(grid, towards, |direction| {
                 beams.push(Self {
                     start,
                     direction,
-                    length,
-                    width,
                     limits: BeamLimits::new(tiling, direction, length, width),
+                    max_distance,
                 });
             });
         }
@@ -792,28 +1030,26 @@ impl Beam {
             return false;
         }
         let squared_forward = forward.saturating_mul(forward);
-        let squared_distance = tiling.dot(way, way);
-        let squared_distance = squared_distance.saturating_mul(self.limits.squared_direction);
-        match self.width {
-            // The angle on each side has a tangent of 1/2, and a squared cosine of 4/5.
-            BeamWidth::Growing => {
-                squared_distance.saturating_mul(4) <= squared_forward.saturating_mul(5)
+        let squared_way = tiling.dot(way, way);
+        let squared_distance = squared_way.saturating_mul(self.limits.squared_direction);
+        match self.limits.sides {
+            SideLimits::Cone {
+                squared_cosine:
+                    SquaredCosine {
+                        numerator,
+                        denominator,
+                    },
+                max_squared_distance,
+            } => {
+                squared_way <= max_squared_distance
+                    && squared_distance.saturating_mul(numerator.into())
+                        <= squared_forward.saturating_mul(denominator.into())
             }
-            BeamWidth::Cells(_) => {
+            SideLimits::Line { max_sideways } => {
                 let squared_sideways = squared_distance.saturating_sub(squared_forward);
-                squared_sideways.saturating_mul(4) <= self.limits.max_sideways
+                squared_sideways.saturating_mul(4) <= max_sideways
             }
         }
-    }
-
-    /// Returns a distance from the start that no cell of the beam exceeds.
-    fn max_distance(&self) -> u32 {
-        let sideways = match self.width {
-            // The sides of a cone are longer than its middle.
-            BeamWidth::Growing => self.length / 8,
-            BeamWidth::Cells(width) => width / 2,
-        };
-        self.length.saturating_add(sideways).saturating_add(1)
     }
 }
 
@@ -827,8 +1063,12 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
                 max,
                 metric,
             },
-            Shape::Cone { towards, length } => {
-                let width = BeamWidth::Growing;
+            Shape::Cone {
+                towards,
+                length,
+                shape,
+            } => {
+                let width = BeamWidth::Growing(shape);
                 Reach::Beam(Beam::new(grid, &viewpoints, towards, length, width))
             }
             Shape::Line {
@@ -1005,12 +1245,16 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     fn cells_beyond(&self, min_distance: u32) -> Vec<CellPosition> {
         let (length, is_full_height) = match &self.reach {
             Reach::Ring { max, metric, .. } => (*max, metric.vertical.is_none()),
-            Reach::Beam(Some(beam)) => (beam.max_distance(), false),
+            Reach::Beam(Some(beam)) => (beam.max_distance, false),
             Reach::Beam(None) => return Vec::new(),
         };
         let half_size = match self.grid.coord_system().tiling() {
+            // A corner is half a column and half a row away from the centre of its cell. The cells
+            // of a cone are a whole number of columns and rows away from this centre, and its
+            // largest distance is also a whole number, so this is also enough from a corner.
             Tiling::Square => length,
-            // The rows are closer to each other than the columns.
+            // The rows are closer to each other than the columns. A short cone from a corner needs
+            // the last row.
             Tiling::Hex => length.saturating_add(length / 4 + 1),
         };
         let mut cells = Vec::new();
