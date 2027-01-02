@@ -67,6 +67,7 @@ cargo run -p bevy_ghx_grid --features pathfinding --example explorer
 
 | **bevy_ghx_grid** | **ghx_grid** | **bevy** |
 | :---------------- | :----------- | :------- |
+| 0.14              | 0.14         | 0.20     |
 | 0.13              | 0.13         | 0.20     |
 | 0.12              | 0.12         | 0.20     |
 | 0.11              | 0.11         | 0.20     |

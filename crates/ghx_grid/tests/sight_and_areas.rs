@@ -10,6 +10,7 @@ use ghx_grid::area::{Aim, Area, AreaOrigin, ConeRatio, ConeShape, Spread};
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::cell_geometry::ExactOffset;
+use ghx_grid::cell_point::CellPoint;
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::edge_data::EdgeData;
 use ghx_grid::grid_data::GridData;
@@ -36,11 +37,6 @@ type CellSet = BTreeSet<(u32, u32, u32)>;
 
 const MARGIN: f64 = 1e-9;
 
-fn aim(towards: impl Into<CellPosition>, length: u32) -> Aim {
-    let towards = towards.into();
-    Aim { towards, length }
-}
-
 fn cone_shape(width: u8, length: u8) -> Option<ConeShape> {
     ConeShape::new(ConeRatio { width, length })
 }
@@ -48,17 +44,99 @@ fn cone_shape(width: u8, length: u8) -> Option<ConeShape> {
 /// Where the centres of the cells are. A cell is 1 wide.
 trait World: CoordinateSystem {
     fn point(cell: CellPosition) -> [f64; 3];
+
+    /// Returns how far an offset goes on a layer, and how far up or down.
+    fn split(offset: [f64; 3]) -> ([f64; 2], f64) {
+        ([offset[0], offset[1]], offset[2].abs())
+    }
+
+    /// Returns the length of an offset on a layer, where a diagonal can count in part.
+    fn length_on_layer(diagonals: Diagonals, [x, y]: [f64; 2]) -> f64 {
+        combine(diagonals, x.abs(), y.abs())
+    }
+
+    /// Returns the middle of each side of a cell, and where it is.
+    fn sides(_grid: &RegularGrid<Self>, _cell: CellPosition) -> Vec<(CellPoint, [f64; 3])> {
+        Vec::new()
+    }
+}
+
+/// Returns the length of a move by `a` along an axis and by `b` along another one.
+fn combine(diagonals: Diagonals, a: f64, b: f64) -> f64 {
+    let (long, short) = (a.max(b), a.min(b));
+    match diagonals {
+        Diagonals::One => long,
+        Diagonals::Alternating => long + short / 2.0,
+        Diagonals::Two => long + short,
+        Diagonals::StraightLine => long.hypot(short),
+    }
+}
+
+fn hex_length(diagonals: Diagonals, [x, y]: [f64; 2]) -> f64 {
+    let r = y / (3.0_f64.sqrt() / 2.0);
+    let q = x - r / 2.0;
+    match diagonals {
+        Diagonals::StraightLine => x.hypot(y),
+        _ => q.abs().max(r.abs()).max((q + r).abs()),
+    }
+}
+
+/// Returns the points of a cell, and where they are.
+fn points<C: World>(grid: &RegularGrid<C>, cell: CellPosition) -> Vec<(CellPoint, [f64; 3])> {
+    let mut points = vec![(CellPoint::centre(cell), C::point(cell))];
+    let directions = grid.coord_system().directions();
+    for (index, &a) in directions.iter().enumerate() {
+        for &b in &directions[index + 1..] {
+            let corner = CellPoint::corner(grid, cell, a, b);
+            if let (Some(corner), Some(next_a), Some(next_b)) =
+                (corner, grid.step(cell, a), grid.step(cell, b))
+            {
+                points.push((corner, corner_point::<C>(cell, next_a, next_b)));
+            }
+        }
+    }
+    points.extend(C::sides(grid, cell));
+    points
+}
+
+/// Returns the middle of each side of a cell of a square grid.
+fn square_sides<C: World<Direction = CartesianDirection>>(
+    grid: &RegularGrid<C>,
+    cell: CellPosition,
+) -> Vec<(CellPoint, [f64; 3])> {
+    let sides = grid.coord_system().directions().iter();
+    sides
+        .filter_map(|&side| {
+            let delta = grid.coord_system().delta(cell, side, 1);
+            let centre = C::point(cell);
+            let step = [delta.dx, delta.dy, delta.dz].map(f64::from);
+            let middle = [0, 1, 2].map(|axis| centre[axis] + step[axis] / 2.0);
+            Some((CellPoint::side(grid, cell, side)?, middle))
+        })
+        .collect()
 }
 
 impl World for Cartesian2D {
     fn point(cell: CellPosition) -> [f64; 3] {
         [cell.x, cell.y, cell.z].map(f64::from)
     }
+
+    fn sides(grid: &RegularGrid<Self>, cell: CellPosition) -> Vec<(CellPoint, [f64; 3])> {
+        square_sides(grid, cell)
+    }
 }
 
 impl World for Cartesian3D {
+    fn split(offset: [f64; 3]) -> ([f64; 2], f64) {
+        ([offset[0], offset[2]], offset[1].abs())
+    }
+
     fn point(cell: CellPosition) -> [f64; 3] {
         [cell.x, cell.y, cell.z].map(f64::from)
+    }
+
+    fn sides(grid: &RegularGrid<Self>, cell: CellPosition) -> Vec<(CellPoint, [f64; 3])> {
+        square_sides(grid, cell)
     }
 }
 
@@ -73,12 +151,20 @@ fn hex_point(column: u32, row: u32, layer: u32) -> [f64; 3] {
 }
 
 impl World for Hex2D {
+    fn length_on_layer(diagonals: Diagonals, offset: [f64; 2]) -> f64 {
+        hex_length(diagonals, offset)
+    }
+
     fn point(cell: CellPosition) -> [f64; 3] {
         hex_point(cell.x, cell.y, cell.z)
     }
 }
 
 impl World for Hex3D {
+    fn length_on_layer(diagonals: Diagonals, offset: [f64; 2]) -> f64 {
+        hex_length(diagonals, offset)
+    }
+
     fn point(cell: CellPosition) -> [f64; 3] {
         hex_point(cell.x, cell.z, cell.y)
     }
@@ -369,7 +455,7 @@ fn a_corner_sees_the_same_from_each_cell_around_it() {
                     (above, Side4, Side5),
                 ];
                 let seen = names.map(|(cell, side_a, side_b)| {
-                    let corner = AreaOrigin::corner(&grid, cell, side_a, side_b).unwrap();
+                    let corner = CellPoint::corner(&grid, cell, side_a, side_b).unwrap();
                     let area = Area::ball(corner, 9, metric);
                     set(area.with_spread(Spread::InSight).cells(&map))
                 });
@@ -403,20 +489,24 @@ fn nothing_is_seen_outside_the_grid() {
     let metric = Metric::new(Diagonals::One);
     assert!(!Area::ball(inside, 5, metric).contains(&grid, outside));
     assert!(Area::ball(outside, 5, metric).cells(&grid).next().is_none());
-    assert!(Area::cone(outside, aim(inside, 5), ConeShape::default())
-        .cells(&grid)
-        .next()
-        .is_none());
-    assert!(Area::cone(inside, aim(outside, 5), ConeShape::default())
-        .cells(&grid)
-        .next()
-        .is_none());
+    assert!(
+        Area::cone(outside, Aim::new(inside, 5), ConeShape::default())
+            .cells(&grid)
+            .next()
+            .is_none()
+    );
+    assert!(
+        Area::cone(inside, Aim::new(outside, 5), ConeShape::default())
+            .cells(&grid)
+            .next()
+            .is_none()
+    );
     assert_eq!(Area::cuboid(inside, (9, 9)).cells(&grid).count(), 4);
     assert!(!Area::cuboid(inside, (9, 9)).contains(&grid, outside));
 }
 
 /// Areas of each kind around the middle of a grid.
-fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
+fn areas<C: World>(grid: &RegularGrid<C>) -> Vec<Area> {
     let cells = positions(grid);
     let middle = grid
         .index_from_coords(grid.size_x() / 2, grid.size_y() / 2, grid.size_z() / 2)
@@ -432,9 +522,11 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
     for &a in directions {
         let corners = directions
             .iter()
-            .filter_map(|&b| AreaOrigin::corner(grid, middle, a, b));
-        origins.extend(corners.take(1));
+            .filter_map(|&b| CellPoint::corner(grid, middle, a, b));
+        origins.extend(corners.take(1).map(AreaOrigin::from));
     }
+    let sides = C::sides(grid, middle).into_iter();
+    origins.extend(sides.map(|(side, _)| side.into()));
 
     let mut areas = Vec::new();
     for origin in origins {
@@ -447,11 +539,16 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
         for &towards in cells.iter().step_by(5) {
             areas.push(Area::cone(
                 origin.clone(),
-                aim(towards, 3),
+                Aim::new(towards, 3),
                 ConeShape::default(),
             ));
-            areas.push(Area::line(origin.clone(), aim(towards, 4), 1));
-            areas.push(Area::line(origin.clone(), aim(towards, 2), 3));
+            areas.push(Area::line(origin.clone(), Aim::new(towards, 4), 1));
+            areas.push(Area::line(origin.clone(), Aim::new(towards, 2), 3));
+            let (point, _) = *points(grid, towards).last().unwrap();
+            let metric = Metric::new(Diagonals::One).with_vertical(Some(Diagonals::Two));
+            let aim = Aim::new(point, 3).measured_in(metric);
+            areas.push(Area::cone(origin.clone(), aim, ConeShape::QUARTER_CIRCLE));
+            areas.push(Area::line(origin.clone(), aim, 2));
         }
     }
     let ball = Area::ball(middle, 2, Metric::new(Diagonals::One));
@@ -461,7 +558,11 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
     areas.push(ball.clone().except(cuboid.clone()));
     areas.push(
         cuboid
-            .or(Area::cone(middle, aim((0, 0, 0), 4), ConeShape::default()))
+            .or(Area::cone(
+                middle,
+                Aim::new((0, 0, 0), 4),
+                ConeShape::default(),
+            ))
             .except(ball),
     );
     areas
@@ -469,7 +570,7 @@ fn areas<C: CoordinateSystem>(grid: &RegularGrid<C>) -> Vec<Area> {
 
 #[test]
 fn contains_and_cells_agree() {
-    fn check<C: CoordinateSystem>(grid: &RegularGrid<C>) {
+    fn check<C: World>(grid: &RegularGrid<C>) {
         let mut seed = 2;
         let map = Dungeon::random(grid, &mut seed, 5);
         let cells = positions(grid);
@@ -538,8 +639,7 @@ fn an_area_in_sight_has_the_cells_that_see_its_origin() {
                 let directions = grid.coord_system().directions();
                 let side = directions[next_random(&mut seed) as usize % directions.len()];
                 let mut others = directions.iter();
-                let corner =
-                    others.find_map(|&other| AreaOrigin::corner(grid, origin, side, other));
+                let corner = others.find_map(|&other| CellPoint::corner(grid, origin, side, other));
                 let Some(corner) = corner else {
                     continue;
                 };
@@ -607,12 +707,12 @@ fn a_large_area_lists_all_its_cells() {
             areas.push(Area::ring(middle, 1, 3, metric.with_vertical(None)));
         }
         for (x, y) in [(90, 80), (60, 80), (80, 60)] {
-            areas.push(Area::line(middle, aim((x, y, middle.2), 40), 20));
-            areas.push(Area::line(middle, aim((x, y, middle.2), 3), 80));
+            areas.push(Area::line(middle, Aim::new((x, y, middle.2), 40), 20));
+            areas.push(Area::line(middle, Aim::new((x, y, middle.2), 3), 80));
             for (width, length) in [(1, 1), (2, 1), (5, 2), (1, 4)] {
                 let shape = cone_shape(width, length).unwrap();
                 for shape in [shape, shape.with_round_end()] {
-                    areas.push(Area::cone(middle, aim((x, y, middle.2), 30), shape));
+                    areas.push(Area::cone(middle, Aim::new((x, y, middle.2), 30), shape));
                 }
             }
         }
@@ -621,7 +721,7 @@ fn a_large_area_lists_all_its_cells() {
             let (start, towards) = ((30, 10, middle.2), (43, 40, middle.2));
             areas.push(Area::cone(
                 start,
-                aim(towards, length),
+                Aim::new(towards, length),
                 ConeShape::default(),
             ));
         }
@@ -745,7 +845,7 @@ fn cones_and_lines_have_the_right_size() {
                     });
                     assert_eq!(
                         set(
-                            Area::cone(origin, aim(towards, length), ConeShape::default())
+                            Area::cone(origin, Aim::new(towards, length), ConeShape::default())
                                 .cells(grid)
                         ),
                         set(cone.copied()),
@@ -756,7 +856,7 @@ fn cones_and_lines_have_the_right_size() {
                         is_in_front(forward) && sideways < 1.0 + 1e-6
                     });
                     assert_eq!(
-                        set(Area::line(origin, aim(towards, length), 2).cells(grid)),
+                        set(Area::line(origin, Aim::new(towards, length), 2).cells(grid)),
                         set(line.copied()),
                         "line from {origin} to {towards}, {length} cells long"
                     );
@@ -791,7 +891,7 @@ fn a_cone_has_the_width_and_the_end_of_its_shape() {
                                 && (!is_round || squared_distance.sqrt() < end)
                         };
                         let expected = cells.iter().copied().filter(|&cell| is_inside(cell));
-                        let cone = Area::cone(origin.clone(), aim(towards, length), shape);
+                        let cone = Area::cone(origin.clone(), Aim::new(towards, length), shape);
                         assert_eq!(set(cone.cells(grid)), set(expected), "{cone:?} on {grid}");
                     }
                 }
@@ -803,7 +903,7 @@ fn a_cone_has_the_width_and_the_end_of_its_shape() {
                 .iter()
                 .flat_map(|&a| directions.iter().map(move |&b| (a, b)));
             let corner = pairs.find_map(|(a, b)| {
-                let origin = AreaOrigin::corner(grid, cell, a, b)?;
+                let origin = CellPoint::corner(grid, cell, a, b)?;
                 let point = corner_point::<C>(cell, grid.step(cell, a)?, grid.step(cell, b)?);
                 Some((origin, point))
             });
@@ -812,7 +912,7 @@ fn a_cone_has_the_width_and_the_end_of_its_shape() {
             for &towards in cells.iter().step_by(2) {
                 check_cones(&cell.into(), C::point(cell), towards);
                 if let Some((origin, point)) = &corner {
-                    check_cones(origin, *point, towards);
+                    check_cones(&AreaOrigin::from(*origin), *point, towards);
                     corner_count += 1;
                 }
                 // The cone of a body starts at its closest cell.
@@ -850,6 +950,17 @@ fn a_cone_shape_is_a_ratio_without_a_zero() {
     assert_eq!(ConeShape::QUARTER_CIRCLE, quarter_circle);
 }
 
+/// Returns the first corner of a cell, in the order of the directions.
+fn any_corner<C: CoordinateSystem>(grid: &RegularGrid<C>, cell: CellPosition) -> CellPoint {
+    let directions = grid.coord_system().directions().iter();
+    let mut pairs = directions
+        .clone()
+        .flat_map(|&a| directions.clone().map(move |&b| (a, b)));
+    pairs
+        .find_map(|(a, b)| CellPoint::corner(grid, cell, a, b))
+        .unwrap()
+}
+
 /// A cone or a line on a looping grid is the same as on a grid without loops that repeats the map
 /// three times on each axis.
 #[test]
@@ -872,17 +983,18 @@ fn a_cone_on_a_looping_grid_goes_through_copies_of_the_map() {
                     );
                     let first =
                         |cell: CellPosition| CellPosition::new_xy(cell.x % size_x, cell.y % size_y);
-                    let areas = |start, towards| {
+                    let areas = |grid: &RegularGrid<C>, start, towards| {
                         let triangle = cone_shape(2, 1).unwrap();
                         [
-                            Area::cone(start, aim(towards, 5), ConeShape::default()),
-                            Area::cone(start, aim(towards, 3), triangle),
-                            Area::cone(start, aim(towards, 4), triangle.with_round_end()),
-                            Area::line(start, aim(towards, 5), 1),
+                            Area::cone(start, Aim::new(towards, 5), ConeShape::default()),
+                            Area::cone(start, Aim::new(towards, 3), triangle),
+                            Area::cone(start, Aim::new(towards, 4), triangle.with_round_end()),
+                            Area::line(start, Aim::new(towards, 5), 1),
+                            Area::line(start, Aim::new(any_corner(grid, towards), 4), 2),
                         ]
                     };
-                    let expected = areas(middle, towards);
-                    let areas = areas(start, first(towards));
+                    let expected = areas(repeated, middle, towards);
+                    let areas = areas(looping, start, first(towards));
                     for (area, expected) in areas.into_iter().zip(expected) {
                         for spread in [Spread::ThroughObstacles, Spread::InSight] {
                             let expected = expected.clone().with_spread(spread).cells(&copies);
@@ -916,11 +1028,15 @@ fn a_line_goes_around_a_looping_axis_once() {
     let grid = grid.looping_x().looping_y();
     for towards in [(1, 0), (9, 0), (0, 1), (0, 9)] {
         for length in [9, 10, 11, 50] {
-            let line = Area::line((0, 0), aim(towards, length), 1);
+            let line = Area::line((0, 0), Aim::new(towards, length), 1);
             assert_eq!(line.cells(&grid).count(), 9, "{towards:?}, {length}");
         }
     }
-    let count = |towards| Area::line((0, 0), aim(towards, 20), 1).cells(&grid).count();
+    let count = |towards| {
+        Area::line((0, 0), Aim::new(towards, 20), 1)
+            .cells(&grid)
+            .count()
+    };
     assert_eq!(count((1, 2)), count((9, 8)));
 }
 
@@ -930,7 +1046,7 @@ fn a_bolt_stops_at_a_pillar_on_a_looping_grid() {
     let mut is_pillar = grid.looping_x().looping_y().new_grid_data(false);
     assert!(is_pillar.set((2, 0), true));
     for spread in [Spread::InSight, Spread::AroundCorners] {
-        let bolt = Area::line((0, 0), aim((1, 0), 8), 1).with_spread(spread);
+        let bolt = Area::line((0, 0), Aim::new((1, 0), 8), 1).with_spread(spread);
         let cells = [(1, 0), (2, 0)].map(Into::into);
         assert!(bolt.cells(&is_pillar).eq(cells));
     }
@@ -944,7 +1060,7 @@ fn a_body_reaches_further_than_its_anchor() {
     assert_eq!(aura.cells(&grid).count(), 9 + 4 * 3);
 
     // The breath starts at the cell (5, 4), which is the closest to its aim.
-    let breath = Area::line(body, aim((8, 4), 2), 1);
+    let breath = Area::line(body, Aim::new((8, 4), 2), 1);
     assert!(breath.cells(&grid).eq([(6, 4), (7, 4)].map(Into::into)));
 }
 
@@ -953,9 +1069,9 @@ fn a_corner_is_between_the_cells_around_it() {
     let grid = RegularGrid::new_cartesian_2d(8, 8);
     let (right, left) = (CartesianDirection::XForward, CartesianDirection::XBackward);
     let top = CartesianDirection::YForward;
-    let corner = AreaOrigin::corner(&grid, (3, 3), right, top).unwrap();
+    let corner = CellPoint::corner(&grid, (3, 3), right, top).unwrap();
     let count = |radius, diagonals| {
-        let ball = Area::ball(corner.clone(), radius, Metric::new(diagonals));
+        let ball = Area::ball(corner, radius, Metric::new(diagonals));
         ball.cells(&grid).count()
     };
     for diagonals in DIAGONALS {
@@ -965,12 +1081,12 @@ fn a_corner_is_between_the_cells_around_it() {
     assert_eq!(count(3, Diagonals::Two), 24);
     // The cells beside both ends of a diagonal, such as (6, 5), are 2.9 cells away.
     assert_eq!(count(3, Diagonals::StraightLine), 32);
-    assert!(AreaOrigin::corner(&grid, (3, 3), right, left).is_none());
-    assert!(AreaOrigin::corner(&grid, (3, 3), right, right).is_none());
-    assert!(AreaOrigin::corner(&grid, (8, 3), right, top).is_none());
+    assert!(CellPoint::corner(&grid, (3, 3), right, left).is_none());
+    assert!(CellPoint::corner(&grid, (3, 3), right, right).is_none());
+    assert!(CellPoint::corner(&grid, (8, 3), right, top).is_none());
 
     // This cone is symmetric around the diagonal.
-    let cone: Vec<_> = Area::cone(corner, aim((6, 6), 4), ConeShape::default())
+    let cone: Vec<_> = Area::cone(corner, Aim::new((6, 6), 4), ConeShape::default())
         .cells(&grid)
         .collect();
     assert!(cone.contains(&(4, 4).into()) && !cone.contains(&(3, 3).into()));
@@ -980,7 +1096,7 @@ fn a_corner_is_between_the_cells_around_it() {
 
     let grid = RegularGrid::new_hex_3d(5, 2, 5);
     let cell = CellPosition::new(2, 0, 2);
-    let corner = AreaOrigin::corner(&grid, cell, HexDirection::Side1, HexDirection::Side0).unwrap();
+    let corner = CellPoint::corner(&grid, cell, HexDirection::Side1, HexDirection::Side0).unwrap();
     let expected = [
         Some(cell),
         grid.step(cell, HexDirection::Side0),
@@ -989,7 +1105,7 @@ fn a_corner_is_between_the_cells_around_it() {
     let metric = Metric::new(Diagonals::Two);
     let around: Vec<_> = Area::ball(corner, 1, metric).cells(&grid).collect();
     assert_eq!(set(around), set(expected.into_iter().flatten()));
-    let corner = |a, b| AreaOrigin::corner(&grid, cell, a, b);
+    let corner = |a, b| CellPoint::corner(&grid, cell, a, b);
     assert!(corner(HexDirection::Side0, HexDirection::Side2).is_none());
     assert!(corner(HexDirection::Side0, HexDirection::Up).is_none());
 }
@@ -1005,44 +1121,273 @@ fn corner_point<C: World>(cell: CellPosition, a: CellPosition, b: CellPosition) 
 }
 
 #[test]
-fn a_corner_sees_like_a_point() {
+fn a_corner_and_a_side_see_like_a_point() {
     fn check<C: World>(grid: &RegularGrid<C>) {
         let cells = positions(grid);
         let mut seed = 4;
-        let directions = grid.coord_system().directions();
-        let mut corner_count = 0;
-        for _ in 0..200 {
+        for _ in 0..25 {
             let mut random = |count: usize| next_random(&mut seed) as usize % count;
             let cell = cells[random(cells.len())];
-            let (a, b) = (random(directions.len()), random(directions.len()));
-            let (a, b) = (directions[a], directions[b]);
-            let Some(origin) = AreaOrigin::corner(grid, cell, a, b) else {
-                continue;
-            };
-            let (Some(next_a), Some(next_b)) = (grid.step(cell, a), grid.step(cell, b)) else {
-                continue;
-            };
-            corner_count += 1;
-            let corner = corner_point::<C>(cell, next_a, next_b);
-
-            let everywhere = Area::ball(origin, 100, Metric::new(Diagonals::One));
-            let everywhere = everywhere.with_spread(Spread::InSight);
-            let mut is_pillar = grid.new_grid_data(false);
             let pillar = cells[random(cells.len())];
+            let mut is_pillar = grid.new_grid_data(false);
             assert!(is_pillar.set(pillar, true));
-            for &to in &cells {
-                let (_, alone) = sampled_line::<C>(&cells, corner, C::point(to));
-                let blocks = pillar != to && alone.contains(&(pillar.x, pillar.y, pillar.z));
-                assert_eq!(
-                    everywhere.contains(&is_pillar, to),
-                    !blocks,
-                    "from {corner:?} to {to}, with a pillar at {pillar}"
-                );
+            let points = points(grid, cell);
+            assert!(points.len() > 1);
+            for (origin, point) in points {
+                let everywhere = Area::ball(origin, 100, Metric::new(Diagonals::One));
+                let everywhere = everywhere.with_spread(Spread::InSight);
+                let seen = set(everywhere.cells(&is_pillar));
+                for &to in &cells {
+                    let (_, alone) = sampled_line::<C>(&cells, point, C::point(to));
+                    let is_start = origin == cell.into() && pillar == cell;
+                    let blocks = pillar != to
+                        && !is_start
+                        && alone.contains(&(pillar.x, pillar.y, pillar.z));
+                    let message = || format!("{origin:?} to {to}, with a pillar at {pillar}");
+                    assert_eq!(
+                        everywhere.contains(&is_pillar, to),
+                        !blocks,
+                        "{}",
+                        message()
+                    );
+                    assert_eq!(seen.contains(&(to.x, to.y, to.z)), !blocks, "{}", message());
+                }
             }
         }
-        assert!(corner_count > 10);
     }
     on_each_kind_of_grid!(check);
+}
+
+/// A side can be given from each of its two cells.
+#[test]
+fn a_side_sees_the_same_from_both_cells() {
+    use CartesianDirection::{XBackward, XForward, YBackward, YForward};
+
+    let metric = Metric::new(Diagonals::Two);
+    let mut seed = 7;
+    let grid = RegularGrid::new_cartesian_2d(5, 6).looping_x();
+    for _ in 0..20 {
+        let map = Dungeon::random(&grid, &mut seed, 5);
+        for cell in positions(&grid) {
+            for (side, opposite) in [(XForward, XBackward), (YForward, YBackward)] {
+                let Some(next) = grid.step(cell, side) else {
+                    continue;
+                };
+                let names = [(cell, side), (next, opposite)];
+                let [a, b] = names.map(|(cell, side)| {
+                    let side = CellPoint::side(&grid, cell, side).unwrap();
+                    let area = Area::ball(side, 9, metric).with_spread(Spread::InSight);
+                    set(area.cells(&map))
+                });
+                assert_eq!(a, b, "{cell} and {next}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_side_is_between_its_two_cells() {
+    use CartesianDirection::{XForward, YForward, ZForward};
+
+    let grid = RegularGrid::new_cartesian_2d(8, 8);
+    let side = CellPoint::side(&grid, (3, 3), XForward).unwrap();
+    for diagonals in DIAGONALS {
+        let ball = Area::ball(side, 1, Metric::new(diagonals));
+        let count = if diagonals == Diagonals::One || diagonals == Diagonals::Alternating {
+            6
+        } else {
+            2
+        };
+        assert_eq!(ball.cells(&grid).count(), count, "{diagonals:?}");
+    }
+    assert_eq!(CellPoint::side(&grid, (8, 3), XForward), None);
+
+    let grid = RegularGrid::new_cartesian_3d(3, 3, 3);
+    assert!(CellPoint::side(&grid, (1, 1, 1), ZForward).is_some());
+    // The top of a cell.
+    assert_eq!(CellPoint::side(&grid, (1, 1, 1), YForward), None);
+
+    let centre = CellPoint::centre((1, 2));
+    assert_eq!(AreaOrigin::from(centre), AreaOrigin::from((1, 2)));
+    assert_eq!(AreaOrigin::from(side), AreaOrigin::point(side));
+}
+
+/// The numbers that a tabletop game needs on a square grid.
+#[test]
+fn beams_have_the_sizes_of_a_tabletop_game() {
+    use CartesianDirection::{XForward, YForward};
+
+    let grid = RegularGrid::new_cartesian_2d(40, 40);
+    let count = |area: &Area| area.cells(&grid).count();
+    let corner = |x, y| CellPoint::corner(&grid, (x, y), XForward, YForward).unwrap();
+    let top = |x, y| CellPoint::side(&grid, (x, y), YForward).unwrap();
+    let cone = |from: AreaOrigin, aim| Area::cone(from, aim, ConeShape::default());
+
+    // A cone from a corner to another one does not lean.
+    let straight = cone(corner(10, 10).into(), Aim::new(corner(20, 10), 3));
+    let expected = [(12, 10), (13, 10), (12, 11), (13, 11)].map(Into::into);
+    assert!(straight.cells(&grid).eq(expected));
+    // A short line adds the cells that touch the corner and are in front of it.
+    for towards in positions(&grid) {
+        for (aim, shift) in [
+            (Aim::new(towards, 1), 0),
+            (Aim::new(corner(towards.x, towards.y), 1), 1),
+        ] {
+            let beside = Area::line(corner(10, 10), aim, 2);
+            let forward = |cell: (i32, i32)| {
+                let (x, y) = (
+                    2 * towards.x as i32 + shift - 21,
+                    2 * towards.y as i32 + shift - 21,
+                );
+                (2 * cell.0 - 21) * x + (2 * cell.1 - 21) * y
+            };
+            let around = [(10, 10), (11, 10), (10, 11), (11, 11)];
+            let in_front = around.into_iter().filter(|&cell| forward(cell) > 0);
+            let in_front = in_front.map(|(x, y)| CellPosition::from((x as u32, y as u32)));
+            assert!(beside.cells(&grid).eq(in_front), "{aim:?}");
+        }
+    }
+    let beside = Area::line(corner(10, 10), Aim::new(corner(20, 10), 1), 2);
+    assert_eq!(count(&straight.or(beside)), 6);
+
+    // From the centre of a cell, both edges of a line with an even width count.
+    for (width, from_centre, from_side) in [(1, 6, 12), (2, 18, 12), (3, 18, 24), (4, 30, 24)] {
+        let line = Area::line((10, 10), Aim::new((20, 10), 6), width);
+        assert_eq!(count(&line), from_centre, "{width}");
+        let line = Area::line(top(10, 10), Aim::new(top(20, 10), 6), width);
+        assert_eq!(count(&line), from_side, "{width}");
+    }
+    let line = Area::line(corner(10, 10), Aim::new(corner(30, 10), 12), 2);
+    assert_eq!(count(&line), 24);
+
+    // The length follows the metric along a diagonal, and does not change along a row.
+    for (diagonals, line_size, cone_size) in [
+        (Diagonals::One, 6, 42),
+        (Diagonals::Alternating, 4, 20),
+        (Diagonals::Two, 3, 11),
+        (Diagonals::StraightLine, 4, 20),
+    ] {
+        let aim = |x, y| Aim::new((x, y), 6).measured_in(Metric::new(diagonals));
+        let line = |aim| count(&Area::line((10, 10), aim, 1));
+        assert_eq!(line(aim(20, 20)), line_size, "{diagonals:?}");
+        assert_eq!(count(&cone((10, 10).into(), aim(20, 20))), cone_size);
+        assert_eq!(line(aim(20, 10)), 6, "{diagonals:?}");
+        assert_eq!(count(&cone((10, 10).into(), aim(20, 10))), 24);
+    }
+
+    // A body of 2 x 2 cells breathes straight out of its side.
+    let body = Area::cuboid((9, 10), (10, 11));
+    let breath = cone(top(10, 10).into(), Aim::new(top(20, 10), 6));
+    assert_eq!(count(&breath), 24);
+    assert_eq!(count(&breath.and(body)), 0);
+}
+
+#[test]
+fn a_length_is_counted_in_its_metric() {
+    fn check<C: World>(grid: &RegularGrid<C>) {
+        let cells = positions(grid);
+        let mut seed = 8;
+        let verticals = DIAGONALS.map(Some).into_iter().chain([None]);
+        let metrics: Vec<Metric> = verticals
+            .flat_map(|vertical| DIAGONALS.map(|it| Metric::new(it).with_vertical(vertical)))
+            .collect();
+        for _ in 0..60 {
+            let mut random_point = || {
+                let cell = cells[next_random(&mut seed) as usize % cells.len()];
+                let points = points(grid, cell);
+                points[next_random(&mut seed) as usize % points.len()]
+            };
+            let ((from, start), (towards, end)) = (random_point(), random_point());
+            let direction = minus(end, start);
+            let straight = dot(direction, direction).sqrt();
+            let (on_layer, height) = C::split(direction);
+            for &metric in &metrics {
+                let counted = C::length_on_layer(metric.diagonals, on_layer);
+                let counted = match metric.vertical {
+                    Some(vertical) => combine(vertical, counted, height),
+                    None => counted,
+                };
+                for length in [1, 2, 3] {
+                    // The length of the beam in a straight line.
+                    let straight_length = f64::from(length) * straight / counted;
+                    let aim = Aim::new(towards, length).measured_in(metric);
+                    let find = |is_in: &dyn Fn(f64, f64, f64) -> bool| {
+                        let cells = cells.iter().copied().filter(|&cell| {
+                            let offset = minus(C::point(cell), start);
+                            let forward = dot(offset, direction) / straight;
+                            let squared = dot(offset, offset);
+                            let sideways = (squared - forward * forward).max(0.0).sqrt();
+                            forward > MARGIN
+                                && forward < straight_length + 1e-7
+                                && is_in(forward, sideways, squared.sqrt())
+                        });
+                        set(cells)
+                    };
+                    let message = || format!("{from:?} to {aim:?} on {grid}");
+                    let flat = Area::cone(from, aim, ConeShape::RIGHT_ANGLE);
+                    let expected = find(&|forward, sideways, _| sideways < forward + 1e-6);
+                    assert_eq!(set(flat.cells(grid)), expected, "{}", message());
+                    let round = Area::cone(from, aim, ConeShape::QUARTER_CIRCLE);
+                    let expected = find(&|forward, sideways, distance| {
+                        sideways < forward + 1e-6 && distance < straight_length + 1e-7
+                    });
+                    assert_eq!(set(round.cells(grid)), expected, "{}", message());
+                    let line = Area::line(from, aim, 2);
+                    let expected = find(&|_, sideways, _| sideways < 1.0 + 1e-6);
+                    assert_eq!(set(line.cells(grid)), expected, "{}", message());
+                }
+            }
+        }
+    }
+    on_each_kind_of_grid!(check);
+}
+
+/// These areas are empty, so finding their cells does not go through the grid, which would not end.
+#[test]
+fn a_beam_without_a_direction_or_a_length_is_empty() {
+    let size = i32::MAX as u32;
+    let grid = RegularGrid::new_cartesian_3d(size, 20, size);
+    let start = CellPosition::new(5, 0, 5);
+    let above = CellPosition::new(5, 9, 5);
+    let body = AreaOrigin::body([start, (6, 0, 5).into()]);
+    for diagonals in DIAGONALS {
+        for vertical in [None, Some(diagonals)] {
+            let metric = Metric::new(diagonals).with_vertical(vertical);
+            for (towards, length) in [(start, 6), (above, 0)] {
+                let aim = Aim::new(towards, length).measured_in(metric);
+                for origin in [start.into(), body.clone()] {
+                    let cone = Area::cone(origin.clone(), aim, ConeShape::default());
+                    for area in [cone, Area::line(origin, aim, 3)] {
+                        for spread in SPREADS {
+                            let area = area.clone().with_spread(spread);
+                            assert_eq!(area.cells(&grid).next(), None, "{area:?}");
+                            assert!(!area.contains(&grid, above));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_start_of_a_beam_does_not_depend_on_the_order_of_the_body() {
+    let grid = RegularGrid::new_cartesian_2d(12, 12);
+    let square: Vec<CellPosition> = Area::cuboid((4, 4), (5, 5)).cells(&grid).collect();
+    let l_shape: Vec<CellPosition> = [(4, 4), (5, 4), (4, 5)].map(Into::into).to_vec();
+    let targets = positions(&grid)
+        .into_iter()
+        .flat_map(|cell| [(cell, &square), (cell, &l_shape)]);
+    for (cell, body) in targets {
+        let reversed: Vec<_> = body.iter().rev().copied().collect();
+        for (towards, _) in points(&grid, cell) {
+            let breath = |body: &[CellPosition]| {
+                let body = AreaOrigin::body(body.iter().copied());
+                set(Area::cone(body, Aim::new(towards, 4), ConeShape::default()).cells(&grid))
+            };
+            assert_eq!(breath(body), breath(&reversed), "{towards:?}");
+        }
+    }
 }
 
 #[test]
@@ -1057,19 +1402,46 @@ fn extreme_values_do_not_overflow() {
         assert!(metric.distance(&grid, start, end) >= i32::MAX as u32 - 1);
         assert!(Area::ball(start, u32::MAX, metric).contains(&grid, end));
     }
-    assert!(!Area::cone(start, aim(end, 1), ConeShape::default()).contains(&grid, start));
-    let _ = Area::cone(start, aim(end, u32::MAX), ConeShape::default()).contains(&grid, end);
+    assert!(!Area::cone(start, Aim::new(end, 1), ConeShape::default()).contains(&grid, start));
+    let _ = Area::cone(start, Aim::new(end, u32::MAX), ConeShape::default()).contains(&grid, end);
     let widest = cone_shape(255, 1).unwrap();
     for shape in [widest, widest.with_round_end()] {
-        let _ = Area::cone(start, aim(end, u32::MAX), shape).contains(&grid, end);
+        let _ = Area::cone(start, Aim::new(end, u32::MAX), shape).contains(&grid, end);
     }
-    let _ = Area::line(start, aim(end, u32::MAX), u32::MAX).contains(&grid, end);
+    let _ = Area::line(start, Aim::new(end, u32::MAX), u32::MAX).contains(&grid, end);
+    for diagonals in DIAGONALS {
+        for vertical in [None, Some(Diagonals::Two), Some(Diagonals::StraightLine)] {
+            let metric = Metric::new(diagonals).with_vertical(vertical);
+            let aim = Aim::new(end, u32::MAX).measured_in(metric);
+            let _ = Area::cone(start, aim, ConeShape::QUARTER_CIRCLE).contains(&grid, end);
+            // This cell is the last one of a diagonal.
+            let size = 1 << 24;
+            let grid = RegularGrid::new_cartesian_2d(size, size);
+            let corner = (size - 1, size - 1);
+            let reaches = |length| {
+                let aim = Aim::new(corner, length).measured_in(metric);
+                let line = Area::line((0, 0), aim, 1).contains(&grid, corner.into());
+                let cone = Area::cone((0, 0), aim, ConeShape::QUARTER_CIRCLE);
+                assert_eq!(cone.contains(&grid, corner.into()), line);
+                line
+            };
+            let steps = size - 1;
+            let length = match diagonals {
+                Diagonals::One => steps,
+                Diagonals::Alternating => steps + steps.div_ceil(2),
+                Diagonals::Two => 2 * steps,
+                Diagonals::StraightLine => metric.distance(&grid, (0, 0).into(), corner.into()),
+            };
+            assert!(reaches(length) && reaches(u32::MAX), "{metric:?}");
+            assert!(!reaches(length - 1), "{metric:?}");
+        }
+    }
 
     // The side of this cone is at 253 rows for 763 columns.
     let size = 1 << 24;
     let end = size - 1;
     let shape = cone_shape(255, 254).unwrap();
-    let cone = Area::cone((0, 0), aim((end, end), u32::MAX), shape);
+    let cone = Area::cone((0, 0), Aim::new((end, end), u32::MAX), shape);
     let row = (u64::from(end) * 253 / 763) as u32;
     let grid = RegularGrid::new_cartesian_2d(size, size);
     assert!(cone.contains(&grid, (end, row + 1).into()));
@@ -1080,7 +1452,7 @@ fn extreme_values_do_not_overflow() {
     assert_eq!(all.cells(&grid).count(), 16);
     let all = Area::cuboid((0, 0, 0), (u32::MAX, u32::MAX, u32::MAX));
     assert_eq!(all.cells(&grid).count(), 16);
-    let line = Area::line((0, 0), aim((2, 0), u32::MAX), u32::MAX);
+    let line = Area::line((0, 0), Aim::new((2, 0), u32::MAX), u32::MAX);
     assert!(line.contains(&grid, (2, 0).into()));
 }
 
@@ -1090,9 +1462,13 @@ fn the_saved_format_does_not_change() {
     let metric = Metric::new(Diagonals::Alternating).with_vertical(None);
     let ring = Area::ring((1, 2), 0, 3, metric).with_spread(Spread::InSight);
     let quarter_circle = cone_shape(2, 1).unwrap().with_round_end();
+    let (right, top) = (CartesianDirection::XForward, CartesianDirection::YForward);
+    let grid = RegularGrid::new_cartesian_2d(5, 5);
+    let corner = CellPoint::corner(&grid, (1, 2), right, top).unwrap();
+    let diagonal_steps = Aim::new((3, 4), 5).measured_in(Metric::new(Diagonals::One));
     let area = ring
-        .and(Area::cone((1, 2), aim((3, 4), 5), quarter_circle))
-        .or(Area::line((1, 2), aim((3, 4), 5), 6))
+        .and(Area::cone((1, 2), Aim::new((3, 4), 5), quarter_circle))
+        .or(Area::line(corner, diagonal_steps, 6))
         .except(Area::cuboid((1, 2), (3, 4)));
     let json = concat!(
         r#"{"kind":{"All":{"included":[{"kind":{"Any":[{"kind":{"All":{"included":["#,
@@ -1100,19 +1476,22 @@ fn the_saved_format_does_not_change() {
         r#""shape":{"Ring":{"min":0,"max":3,"#,
         r#""metric":{"diagonals":"Alternating","vertical":null}}},"spread":"InSight"}}},"#,
         r#"{"kind":{"FromOrigin":{"origin":{"kind":{"Body":[{"x":1,"y":2,"z":0}]}},"#,
-        r#""shape":{"Cone":{"towards":{"x":3,"y":4,"z":0},"#,
-        r#""length":5,"shape":{"width":2,"length":1,"end":"Round"}}},"#,
+        r#""shape":{"Cone":{"aim":{"towards":{"cell":{"x":3,"y":4,"z":0},"#,
+        r#""offset":{"x":0,"y":0,"up":0}},"length":5,"#,
+        r#""metric":{"diagonals":"StraightLine","vertical":"StraightLine"}},"#,
+        r#""shape":{"width":2,"length":1,"end":"Round"}}},"#,
         r#""spread":"ThroughObstacles"}}}],"excluded":[]}}},"#,
-        r#"{"kind":{"FromOrigin":{"origin":{"kind":{"Body":[{"x":1,"y":2,"z":0}]}},"#,
-        r#""shape":{"Line":{"towards":{"x":3,"y":4,"z":0},"#,
-        r#""length":5,"width":6}},"spread":"ThroughObstacles"}}}]}}],"#,
+        r#"{"kind":{"FromOrigin":{"origin":{"kind":{"Point":{"cell":{"x":1,"y":2,"z":0},"#,
+        r#""offset":{"x":1,"y":1,"up":0}}}},"#,
+        r#""shape":{"Line":{"aim":{"towards":{"cell":{"x":3,"y":4,"z":0},"#,
+        r#""offset":{"x":0,"y":0,"up":0}},"length":5,"#,
+        r#""metric":{"diagonals":"One","vertical":"One"}},"#,
+        r#""width":6}},"spread":"ThroughObstacles"}}}]}}],"#,
         r#""excluded":[{"kind":{"Cuboid":{"min":{"x":1,"y":2,"z":0},"max":{"x":3,"y":4,"z":0}}}}]}}}"#,
     );
     assert_eq!(serde_json::to_string(&area).unwrap(), json);
     assert_eq!(serde_json::from_str::<Area>(json).unwrap(), area);
 
-    let aim_json = r#"{"towards":{"x":3,"y":4,"z":0},"length":5}"#;
-    assert_eq!(serde_json::to_string(&aim((3, 4), 5)).unwrap(), aim_json);
     let spreads = r#"["ThroughObstacles","InSight","AroundCorners"]"#;
     assert_eq!(serde_json::to_string(&SPREADS).unwrap(), spreads);
     let diagonals = r#"["One","Alternating","Two","StraightLine"]"#;
@@ -1122,17 +1501,16 @@ fn the_saved_format_does_not_change() {
 #[cfg(feature = "serde")]
 #[test]
 fn reading_a_cone_checks_its_shape() {
+    let aim = serde_json::to_string(&Aim::new((3, 4), 5)).unwrap();
     let read = |shape: &str| {
         let json = format!(
             r#"{{"kind":{{"FromOrigin":{{"origin":{{"kind":{{"Body":[{{"x":1,"y":2,"z":0}}]}}}},
-            "shape":{{"Cone":{{"towards":{{"x":3,"y":4,"z":0}},"length":5{shape}}}}},
+            "shape":{{"Cone":{{"aim":{aim}{shape}}}}},
             "spread":"ThroughObstacles"}}}}}}"#
         );
         serde_json::from_str::<Area>(&json)
     };
-    let cone = |shape| Area::cone((1, 2), aim((3, 4), 5), shape);
-    // Version 0.12 saved no shape.
-    assert_eq!(read("").unwrap(), cone(ConeShape::default()));
+    let cone = |shape| Area::cone((1, 2), Aim::new((3, 4), 5), shape);
     let shape = cone_shape(2, 1).unwrap();
     let equal_shape = r#","shape":{"width":4,"length":2,"end":"Flat"}"#;
     assert_eq!(read(equal_shape).unwrap(), cone(shape));
@@ -1177,28 +1555,6 @@ fn a_cone_shape_is_read_under_its_own_name() {
 
     let error = ConeShape::deserialize(NameReader).unwrap_err();
     assert_eq!(error.to_string(), "ConeShape");
-}
-
-/// The scenes of Bevy use this format.
-#[cfg(all(feature = "reflect", feature = "serde"))]
-#[test]
-fn a_reflected_cone_without_a_shape_has_the_default_one() {
-    use bevy::reflect::serde::{ReflectDeserializer, ReflectSerializer};
-    use bevy::reflect::{FromReflect, TypeRegistry};
-    use serde::de::DeserializeSeed;
-
-    let mut registry = TypeRegistry::new();
-    registry.register::<Area>();
-    let cone = Area::cone((1, 2), aim((3, 4), 5), ConeShape::default());
-    let json = serde_json::to_string(&ReflectSerializer::new(&cone, &registry)).unwrap();
-    let shape = r#","shape":{"width":1,"length":1,"end":"Flat"}"#;
-    assert!(json.contains(shape), "{json}");
-    for json in [json.clone(), json.replace(shape, "")] {
-        let mut deserializer = serde_json::Deserializer::from_str(&json);
-        let reflected = ReflectDeserializer::new(&registry).deserialize(&mut deserializer);
-        let read = Area::from_reflect(reflected.unwrap().as_partial_reflect());
-        assert_eq!(read.as_ref(), Some(&cone), "{json}");
-    }
 }
 
 #[cfg(feature = "serde")]
@@ -1268,23 +1624,47 @@ fn an_exception_stays_removed_from_a_combination() {
 
 #[cfg(feature = "serde")]
 #[test]
-fn a_saved_corner_that_is_not_one_is_rejected() {
+fn a_saved_point_that_is_not_one_is_rejected() {
     let read = |x: i64, y: i64, up: i64| {
         let offset = format!(r#"{{"x":{x},"y":{y},"up":{up}}}"#);
-        let corner = format!(r#"{{"cell":{{"x":1,"y":2,"z":0}},"offset":{offset}}}"#);
-        serde_json::from_str::<AreaOrigin>(&format!(r#"{{"kind":{{"Corner":{corner}}}}}"#))
+        let point = format!(r#"{{"cell":{{"x":1,"y":2,"z":0}},"offset":{offset}}}"#);
+        serde_json::from_str::<CellPoint>(&point)
     };
     let (right, top) = (CartesianDirection::XForward, CartesianDirection::YForward);
     let grid = RegularGrid::new_cartesian_2d(3, 3);
-    let corner = AreaOrigin::corner(&grid, (1, 2), right, top);
-    assert_eq!(read(1, 1, 0).ok(), corner);
+    assert_eq!(read(0, 0, 0).ok(), Some((1, 2).into()));
+    assert_eq!(
+        read(1, 1, 0).ok(),
+        CellPoint::corner(&grid, (1, 2), right, top)
+    );
+    assert_eq!(read(0, 1, 0).ok(), CellPoint::side(&grid, (1, 2), top));
+    assert!(read(-1, 0, 0).is_ok());
+    // The corner of a hex.
     assert!(read(0, -2, 0).is_ok());
 
-    assert!(read(0, 0, 0).is_err());
-    assert!(read(1, 1, 1).is_err());
+    for (x, y, up) in [
+        (1, 1, 1),
+        (0, 0, 1),
+        (2, 0, 0),
+        (i64::MIN, 0, 0),
+        (i64::MIN, i64::MIN, 0),
+    ] {
+        assert!(read(x, y, up).is_err());
+    }
     let error = read(2, 2, 0).unwrap_err().to_string();
-    assert!(error.contains("its offset is (2, 2, 0)"), "{error}");
-    assert!(read(i64::MIN, 0, 0).is_err());
+    assert!(error.contains("(2, 2, 0)"), "{error}");
+
+    // An origin has only one way to store the centre of a cell.
+    let read_origin = |x: u8| {
+        let point =
+            format!(r#"{{"cell":{{"x":1,"y":2,"z":0}},"offset":{{"x":{x},"y":0,"up":0}}}}"#);
+        serde_json::from_str::<AreaOrigin>(&format!(r#"{{"kind":{{"Point":{point}}}}}"#))
+    };
+    assert_eq!(
+        read_origin(1).ok(),
+        CellPoint::side(&grid, (1, 2), right).map(AreaOrigin::from)
+    );
+    assert!(read_origin(0).is_err());
 }
 
 #[cfg(feature = "reflect")]

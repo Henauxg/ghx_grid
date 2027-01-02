@@ -1,5 +1,28 @@
 # Changelog
 
+## Version 0.14.0 (not released)
+
+### Added
+
+- `cell_point::CellPoint`, the centre of a cell, one of its corners, or the middle of a side of a square. Areas can start there, and cones and lines can aim there
+- `Aim::measured_in`, which counts the length of a cone or a line in a `Metric`. For example, 6 cells on a diagonal are 6 steps with `Diagonals::One`
+
+### Changed
+
+- `Aim` has private fields, so that a later version can add an option without breaking your code. Create it with `Aim::new`, which also takes a tuple or a `CellPoint`
+- `AreaOrigin::corner` is now `CellPoint::corner`. `Area::ball`, `Area::ring`, `Area::cone` and `Area::line` take this point directly. To get an `AreaOrigin`, use `AreaOrigin::point`
+- The cone or the line of a body no longer depends on the order of its cells if two of them are equally close to the target, for example if the body has the shape of an L. It can then start from another cell than in version 0.13
+- With `serde` and in the scenes of Bevy, the saved format of cones, lines, `Aim` and areas that start at a corner is different. This version cannot read those of version 0.13 or earlier
+
+To update:
+
+| 0.13 | 0.14 |
+| --- | --- |
+| `Aim { towards, length }` | `Aim::new(towards, length)` |
+| `AreaOrigin::corner(&grid, cell, side_a, side_b)` | `CellPoint::corner(&grid, cell, side_a, side_b)` |
+
+If `towards` has an `.into()`, remove it: `Aim { towards: (3, 4).into(), length: 6 }` becomes `Aim::new((3, 4), 6)`.
+
 ## Version 0.13.0 (2027-01-01)
 
 ### Added

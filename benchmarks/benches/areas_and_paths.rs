@@ -204,10 +204,7 @@ impl Measure for ListCone {
     fn run<C: CoordinateSystem>(&self, group: &mut BenchmarkGroup<'_, WallTime>, map: &Map<C>) {
         let area = Area::cone(
             map.actor,
-            Aim {
-                towards: map.cell_at(RADIUS),
-                length: RADIUS,
-            },
+            Aim::new(map.cell_at(RADIUS), RADIUS),
             ConeShape::default(),
         )
         .with_spread(Spread::InSight);

@@ -24,6 +24,7 @@
 pub mod area;
 pub mod cartesian;
 pub mod cell_geometry;
+pub mod cell_point;
 mod cell_set;
 pub mod cell_shape;
 pub mod coordinate_system;
@@ -43,7 +44,6 @@ pub mod position;
 pub mod regular_grid;
 pub mod rotation;
 pub mod sight;
-mod viewpoint;
 
 /// Runs the examples of the README as tests.
 #[cfg(doctest)]

@@ -1,6 +1,6 @@
 [package]
 name = "bevy_ghx_grid"
-version = "0.13.0"
+version = "0.14.0"
 description = "Bevy plugins for 2D & 3D grids"
 repository = "https://github.com/Henauxg/ghx_grid"
 documentation = "https://docs.rs/bevy_ghx_grid"
@@ -28,7 +28,7 @@ debug-plugin = [
 ]
 
 [dependencies]
-ghx_grid = { path = "../ghx_grid", version = "0.13.0", features = ["bevy"] }
+ghx_grid = { path = "../ghx_grid", version = "0.14.0", features = ["bevy"] }
 
 bevy = { version = "0.20", default-features = false, features = [] }
 

@@ -6,12 +6,12 @@
 //! A line cannot be longer than about 2^28 cells. Nothing is seen further away.
 
 use crate::cell_geometry::ExactOffset;
+use crate::cell_point::CellPoint;
 use crate::coordinate_system::CoordinateSystem;
 use crate::line_walk::{CellOnWay, LineWalk, Step};
 use crate::obstacles::Obstacles;
 use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
-use crate::viewpoint::Viewpoint;
 
 /// Returns the cells on the line from one cell to another, in order. Both cells are included.
 ///
@@ -36,7 +36,7 @@ pub fn line<C: CoordinateSystem>(
     from: CellPosition,
     to: CellPosition,
 ) -> impl Iterator<Item = CellPosition> + '_ {
-    let from = Viewpoint::centre(from);
+    let from = CellPoint::centre(from);
     let mut cells = Vec::new();
     let mut shortest = None;
     from.for_each_shortest_way(grid, to, |way| shortest = shortest.or(Some(way)));
@@ -74,7 +74,7 @@ pub fn line<C: CoordinateSystem>(
 /// ```
 #[must_use]
 pub fn has_line_of_sight<O: Obstacles>(map: &O, from: CellPosition, to: CellPosition) -> bool {
-    let from = Viewpoint::centre(from);
+    let from = CellPoint::centre(from);
     let mut lines = LinesOfSight::new(map, from);
     let mut is_in_sight = false;
     from.for_each_shortest_way(map.grid(), to, |way| {
@@ -86,12 +86,12 @@ pub fn has_line_of_sight<O: Obstacles>(map: &O, from: CellPosition, to: CellPosi
 /// The lines of sight from a point.
 pub(crate) struct LinesOfSight<'map, O: Obstacles> {
     map: &'map O,
-    from: Viewpoint,
+    from: CellPoint,
     walk: LineWalk<<O::System as CoordinateSystem>::Direction, CellOnWay>,
 }
 
 impl<'map, O: Obstacles> LinesOfSight<'map, O> {
-    pub(crate) fn new(map: &'map O, from: Viewpoint) -> Self {
+    pub(crate) fn new(map: &'map O, from: CellPoint) -> Self {
         Self {
             map,
             from,
@@ -100,7 +100,7 @@ impl<'map, O: Obstacles> LinesOfSight<'map, O> {
     }
 
     /// Returns the point from which the lines start.
-    pub(crate) fn from(&self) -> Viewpoint {
+    pub(crate) fn from(&self) -> CellPoint {
         self.from
     }
 
@@ -109,7 +109,8 @@ impl<'map, O: Obstacles> LinesOfSight<'map, O> {
     pub(crate) fn sees_along(&mut self, way: ExactOffset) -> bool {
         let Self { map, from, walk } = self;
         let step = |CellOnWay { pos, centre }, step: &Step<_>| {
-            // A line that starts in a cell can leave it, but the cells around a corner can block.
+            // A line that starts in a cell can leave it, but the cells around a corner or a side
+            // can block.
             let is_start = from.is_centre() && centre == ExactOffset::default();
             let is_blocked =
                 !is_start && map.blocks_cell(pos) || map.blocks_edge(pos, step.direction);

@@ -1,7 +1,7 @@
 //! Areas described by their geometry, such as an explosion, an aura or a breath.
 //!
 //! A [`CellShape`](crate::cell_shape::CellShape) is a fixed set of cells. An [`Area`] can aim at
-//! any cell, and stop at obstacles.
+//! any cell, or at any [`CellPoint`], and stop at obstacles.
 
 use std::cell::OnceCell;
 use std::num::NonZeroU8;
@@ -17,20 +17,22 @@ use bevy::reflect::Reflect;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::cell_geometry::{ExactOffset, Tiling};
+use crate::cell_point::CellPoint;
 use crate::cell_set::CellSet;
 use crate::coordinate_system::CoordinateSystem;
 use crate::field_of_view::FieldOfView;
-use crate::metric::{self, Metric};
+use crate::metric::{self, Diagonals, Metric, StraightLine};
 use crate::obstacles::Obstacles;
 use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 use crate::sight::LinesOfSight;
-use crate::viewpoint::Viewpoint;
 
 /// The point or the body from which an [`Area`] starts.
 ///
-/// A [`CellPosition`] or its coordinates convert into the centre of this cell. A list of positions
-/// converts into a body.
+/// A [`CellPoint`] converts into it. A [`CellPosition`] or its coordinates convert into the centre
+/// of this cell, and a list of positions converts into a body.
+///
+/// The cells around a corner, and the two cells of a side, are at a distance of 1 from it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
@@ -44,34 +46,31 @@ pub struct AreaOrigin {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum OriginKind {
     Body(Vec<CellPosition>),
-    Corner(Corner),
+    /// A corner or the middle of a side. The centre of a cell is a body, so that equal origins are
+    /// always stored in the same way.
+    Point(
+        #[cfg_attr(
+            feature = "serde",
+            serde(deserialize_with = "read_point_beside_centre")
+        )]
+        CellPoint,
+    ),
 }
 
-/// A corner of a cell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "reflect", derive(Reflect))]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-struct Corner {
-    cell: CellPosition,
-    /// The corner, from the centre of the cell.
-    #[cfg_attr(feature = "serde", serde(deserialize_with = "read_corner_offset"))]
-    offset: ExactOffset,
-}
-
-/// Reads the offset of a [`Corner`]. Fails if it does not lead to a corner of a cell.
+/// Reads the point of an [`OriginKind::Point`]. Fails if it is the centre of a cell.
 #[cfg(feature = "serde")]
-fn read_corner_offset<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ExactOffset, D::Error> {
+fn read_point_beside_centre<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<CellPoint, D::Error> {
     use serde::de::Error;
 
-    let offset = ExactOffset::deserialize(deserializer)?;
-    if offset.is_corner() {
-        Ok(offset)
-    } else {
-        let ExactOffset { x, y, up } = offset;
-        Err(D::Error::custom(format_args!(
-            "the origin of the area is not a corner of its cell: its offset is ({x}, {y}, {up})"
-        )))
+    let point = CellPoint::deserialize(deserializer)?;
+    if point.is_centre() {
+        return Err(D::Error::custom(
+            "an area that starts at the centre of a cell must have this cell as its body",
+        ));
     }
+    Ok(point)
 }
 
 impl AreaOrigin {
@@ -89,58 +88,25 @@ impl AreaOrigin {
         }
     }
 
-    /// Starts at the corner of `cell` between two of its sides, at half the height of its layer.
-    ///
-    /// The cells around the corner are at a distance of 1. Only use the result on grids whose cells
-    /// have the same shape.
-    ///
-    /// Returns `None` if these sides do not touch each other, if one of them is the top or the
-    /// bottom, or if the cell is outside the grid.
-    ///
-    /// ```
-    /// use ghx_grid::area::{Area, AreaOrigin};
-    /// use ghx_grid::cartesian::direction::CartesianDirection;
-    /// use ghx_grid::metric::{Diagonals, Metric};
-    /// use ghx_grid::regular_grid::RegularGrid;
-    ///
-    /// let grid = RegularGrid::new_cartesian_2d(8, 8);
-    /// let (right, top) = (CartesianDirection::XForward, CartesianDirection::YForward);
-    /// let middle = AreaOrigin::corner(&grid, (3, 3), right, top).ok_or("no corner")?;
-    /// let explosion = Area::ball(middle, 1, Metric::new(Diagonals::One));
-    /// let cells = [(3, 3), (4, 3), (3, 4), (4, 4)].map(Into::into);
-    /// assert!(explosion.cells(&grid).eq(cells));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
+    /// Starts at a point of a cell. The centre is the same origin as the [`cell`](Self::cell).
     #[must_use]
-    pub fn corner<C: CoordinateSystem>(
-        grid: &RegularGrid<C>,
-        cell: impl Into<CellPosition>,
-        side_a: C::Direction,
-        side_b: C::Direction,
-    ) -> Option<Self> {
-        let cell = cell.into();
-        let system = grid.coord_system();
-        let step = |side| system.exact_offset(cell, system.delta(cell, side, 1));
-        let offset = system.tiling().corner_between(step(side_a), step(side_b))?;
-        grid.contains(cell).then_some(Self {
-            kind: OriginKind::Corner(Corner { cell, offset }),
-        })
+    pub fn point(point: CellPoint) -> Self {
+        if point.is_centre() {
+            return Self::cell(point.cell);
+        }
+        Self {
+            kind: OriginKind::Point(point),
+        }
     }
 
-    fn viewpoints<C: CoordinateSystem>(&self, grid: &RegularGrid<C>) -> Vec<Viewpoint> {
-        let is_inside = |viewpoint: &Viewpoint| grid.contains(viewpoint.cell);
+    fn viewpoints<C: CoordinateSystem>(&self, grid: &RegularGrid<C>) -> Vec<CellPoint> {
+        let is_inside = |viewpoint: &CellPoint| grid.contains(viewpoint.cell);
         match &self.kind {
             OriginKind::Body(cells) => {
-                let centres = cells.iter().copied().map(Viewpoint::centre);
+                let centres = cells.iter().copied().map(CellPoint::centre);
                 centres.filter(is_inside).collect()
             }
-            OriginKind::Corner(Corner { cell, offset }) => {
-                let corner = Viewpoint {
-                    cell: *cell,
-                    offset: *offset,
-                };
-                Some(corner).filter(is_inside).into_iter().collect()
-            }
+            OriginKind::Point(point) => Some(*point).filter(is_inside).into_iter().collect(),
         }
     }
 }
@@ -160,6 +126,12 @@ impl From<(u32, u32)> for AreaOrigin {
 impl From<(u32, u32, u32)> for AreaOrigin {
     fn from(cell: (u32, u32, u32)) -> Self {
         Self::cell(cell)
+    }
+}
+
+impl From<CellPoint> for AreaOrigin {
+    fn from(point: CellPoint) -> Self {
+        Self::point(point)
     }
 }
 
@@ -185,6 +157,9 @@ pub enum Spread {
     ///
     /// If an axis loops, a cone or a line looks in its own direction, even if the way around the
     /// other side of the grid is shorter.
+    ///
+    /// The cell of an origin never blocks its own sight. But the cells around a corner or a side
+    /// can block. If an actor looks from there, leave its own cells out of the [`Obstacles`].
     InSight,
     /// Those in sight, and those that can be reached from them by going from neighbour to neighbour
     /// within the area.
@@ -200,10 +175,52 @@ pub enum Spread {
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Aim {
-    /// The cell that gives the direction. It can be closer or further away than `length`.
-    pub towards: CellPosition,
-    /// The length, in cells.
-    pub length: u32,
+    towards: CellPoint,
+    length: u32,
+    metric: Metric,
+}
+
+impl Aim {
+    /// Aims at `towards`, which only gives the direction. It can be closer or further away than
+    /// `length`, which is a number of cells in a straight line.
+    #[must_use]
+    pub fn new(towards: impl Into<CellPoint>, length: u32) -> Self {
+        Self {
+            towards: towards.into(),
+            length,
+            metric: Metric::new(Diagonals::StraightLine),
+        }
+    }
+
+    /// Counts the length in a metric, such as with diagonals that cost 1. Along a row or a column
+    /// of a square grid, every metric gives the same length as a straight line. On a layer of a hex
+    /// grid, all of them except [`Diagonals::StraightLine`] count steps.
+    ///
+    /// The direction sets how much each cell of the length costs, and a diagonal can count in part.
+    /// With [`Diagonals::Alternating`], each diagonal costs 1.5, instead of 1 and 2 in turn.
+    ///
+    /// Only the length changes: the width and the angle of the sides are still measured in a
+    /// straight line, and a flat end is still at a right angle to the direction. A round end has
+    /// the same distance from the origin everywhere, in a straight line.
+    ///
+    /// If the metric ignores the height, a cone or a line that goes straight up or down has no end.
+    ///
+    /// ```
+    /// use ghx_grid::area::{Aim, Area};
+    /// use ghx_grid::metric::{Diagonals, Metric};
+    /// use ghx_grid::regular_grid::RegularGrid;
+    ///
+    /// let grid = RegularGrid::new_cartesian_2d(20, 20);
+    /// let diagonal = Aim::new((9, 9), 6);
+    /// let count = |aim| Area::line((0, 0), aim, 1).cells(&grid).count();
+    /// assert_eq!(count(diagonal), 4);
+    /// assert_eq!(count(diagonal.measured_in(Metric::new(Diagonals::One))), 6);
+    /// assert_eq!(count(diagonal.measured_in(Metric::new(Diagonals::Two))), 3);
+    /// ```
+    #[must_use]
+    pub fn measured_in(self, metric: Metric) -> Self {
+        Self { metric, ..self }
+    }
 }
 
 /// The width of a [cone](Area::cone) and the shape of its end.
@@ -216,7 +233,7 @@ pub struct Aim {
 /// use ghx_grid::regular_grid::RegularGrid;
 ///
 /// let grid = RegularGrid::new_cartesian_2d(20, 20);
-/// let aim = Aim { towards: (1, 10).into(), length: 6 };
+/// let aim = Aim::new((1, 10), 6);
 /// let count = |shape| Area::cone((0, 10), aim, shape).cells(&grid).count();
 /// assert_eq!(count(ConeShape::default()), 24);
 /// assert_eq!(count(ConeShape::RIGHT_ANGLE), 48);
@@ -326,8 +343,9 @@ impl ConeShape {
         })
     }
 
-    /// Makes the end round: no cell is further away from the origin than the length of the cone, in
-    /// a straight line.
+    /// Makes the end round: in a straight line, no cell is further away from the origin than the
+    /// middle of the end. This distance is the length of the cone, unless [`Aim::measured_in`]
+    /// counts the length in another metric.
     ///
     /// With a flat end, the cells at the sides of the end are further away than those in the
     /// middle.
@@ -474,24 +492,9 @@ enum AreaKind {
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum Shape {
-    Ring {
-        min: u32,
-        max: u32,
-        metric: Metric,
-    },
-    Cone {
-        towards: CellPosition,
-        length: u32,
-        /// Missing in the areas saved before version 0.13.
-        #[cfg_attr(feature = "serde", serde(default))]
-        #[cfg_attr(feature = "reflect", reflect(default))]
-        shape: ConeShape,
-    },
-    Line {
-        towards: CellPosition,
-        length: u32,
-        width: u32,
-    },
+    Ring { min: u32, max: u32, metric: Metric },
+    Cone { aim: Aim, shape: ConeShape },
+    Line { aim: Aim, width: u32 },
 }
 
 impl Area {
@@ -513,54 +516,65 @@ impl Area {
     ///
     /// On a 3D grid, the cone is round around its direction.
     ///
-    /// The cone of a body starts at its cell that is the closest to `aim.towards`. It does not
-    /// contain this cell. If `aim.towards` is the origin, or a cell of the body, the cone is empty.
+    /// The cone of a body starts at the centre of its cell that is the closest to the point at
+    /// which it aims. It does not contain this cell. If it aims at the point where it starts, it is
+    /// empty.
     ///
-    /// Cells that are neighbours on a diagonal are more than 1 cell apart, so a cone of length 1
-    /// with the default shape, from the centre of a cell in the direction of a diagonal, is empty.
+    /// Cells that are neighbours on a diagonal are more than 1 cell apart in a straight line. So a
+    /// cone of length 1 with the default shape, from the centre of a cell in the direction of a
+    /// diagonal, is empty, unless [`Aim::measured_in`] counts a diagonal as 1.
     ///
-    /// If an axis loops, the cone goes the shortest way to `aim.towards`. If its length or its
-    /// width is about as long as this axis or longer, it goes around it about once, and its last
-    /// cells can depend on which cell is given for a corner.
+    /// On a square grid, a cone from a corner along a row or a column leaves out the cells that
+    /// touch this corner, if the angle between its sides is less than 90°. A short line adds those
+    /// that are in front of it:
+    ///
+    /// ```
+    /// use ghx_grid::area::{Aim, Area, ConeShape};
+    /// use ghx_grid::cartesian::direction::CartesianDirection;
+    /// use ghx_grid::cell_point::CellPoint;
+    /// use ghx_grid::regular_grid::RegularGrid;
+    ///
+    /// let grid = RegularGrid::new_cartesian_2d(9, 9);
+    /// let (right, top) = (CartesianDirection::XForward, CartesianDirection::YForward);
+    /// let corner = |cell: (u32, u32)| CellPoint::corner(&grid, cell, right, top);
+    /// let start = corner((2, 4)).ok_or("no corner")?;
+    /// let target = corner((8, 4)).ok_or("no corner")?;
+    /// let cone = Area::cone(start, Aim::new(target, 3), ConeShape::default());
+    /// assert_eq!(cone.cells(&grid).count(), 4);
+    /// let beside = Area::line(start, Aim::new(target, 1), 2);
+    /// assert_eq!(cone.or(beside).cells(&grid).count(), 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// If an axis loops, the cone goes the shortest way to the point at which it aims. If its
+    /// length or its width is about as long as this axis or longer, it goes around it about once,
+    /// and its last cells can depend on which cell is given for a corner or a side.
     #[must_use]
     pub fn cone(origin: impl Into<AreaOrigin>, aim: Aim, shape: ConeShape) -> Self {
-        let Aim { towards, length } = aim;
-        Self::from_origin(
-            origin,
-            Shape::Cone {
-                towards,
-                length,
-                shape,
-            },
-        )
+        Self::from_origin(origin, Shape::Cone { aim, shape })
     }
 
     /// Creates a line from `origin` that is `width` cells wide.
     ///
     /// From the centre of a cell, the line covers the same number of cells on both sides, so a
-    /// width of 2 covers 3 cells. From a corner, it covers 2.
+    /// width of 2 covers 3 cells. From a corner or the middle of a side, it can cover 2,
+    /// as in the example of [`CellPoint`].
     ///
-    /// Cells that are neighbours on a diagonal are more than 1 cell apart. From the centre of a
-    /// cell, a line of length 1 in the direction of a diagonal does not reach the next cell on this
-    /// diagonal, and is empty if its width is less than 2.
+    /// Cells that are neighbours on a diagonal are more than 1 cell apart in a straight line. From
+    /// the centre of a cell, a line of length 1 in the direction of a diagonal does not reach the
+    /// next cell on this diagonal, and is empty if its width is less than 2. To count a diagonal as
+    /// 1, use [`Aim::measured_in`].
     ///
-    /// The line of a body starts at its cell that is the closest to `aim.towards`. It does not
-    /// contain this cell. If `aim.towards` is the origin, or a cell of the body, the line is empty.
+    /// The line of a body starts at the centre of its cell that is the closest to the point at
+    /// which it aims. It does not contain this cell. If it aims at the point where it starts, it is
+    /// empty.
     ///
-    /// If an axis loops, the line goes the shortest way to `aim.towards`. If it is about as long as
-    /// this axis or longer, it goes around it about once, and its last cells can depend on which
-    /// cell is given for a corner.
+    /// If an axis loops, the line goes the shortest way to the point at which it aims. If it is
+    /// about as long as this axis or longer, it goes around it about once, and its last cells can
+    /// depend on which cell is given for a corner or a side.
     #[must_use]
     pub fn line(origin: impl Into<AreaOrigin>, aim: Aim, width: u32) -> Self {
-        let Aim { towards, length } = aim;
-        Self::from_origin(
-            origin,
-            Shape::Line {
-                towards,
-                length,
-                width,
-            },
-        )
+        Self::from_origin(origin, Shape::Line { aim, width })
     }
 
     /// Creates a box from the cells at two of its opposite ends. It contains both cells.
@@ -913,20 +927,21 @@ struct Geometry<'grid, C: CoordinateSystem> {
 /// The cells that a [`Geometry`] can contain.
 enum Reach {
     Ring {
-        viewpoints: Vec<Viewpoint>,
+        viewpoints: Vec<CellPoint>,
         min: u32,
         max: u32,
         metric: Metric,
     },
-    /// A cone or a line, or `None` if its origin or the cell at which it aims is outside the grid.
+    /// A cone or a line, or `None` if it has no cells, for example because its origin or the cell
+    /// at which it aims is outside the grid.
     Beam(Option<Beam>),
 }
 
 /// A cone or a line from one point.
 #[derive(Clone, Copy)]
 struct Beam {
-    start: Viewpoint,
-    /// The way from the start to the cell at which it aims.
+    start: CellPoint,
+    /// The way from the start to the point at which it aims.
     direction: ExactOffset,
     limits: BeamLimits,
     /// A distance from the start, in a straight line, that no cell of the beam exceeds.
@@ -958,29 +973,32 @@ enum SideLimits {
 }
 
 impl BeamLimits {
-    fn new(tiling: Tiling, direction: ExactOffset, length: u32, width: BeamWidth) -> Self {
+    fn new(
+        tiling: Tiling,
+        direction: ExactOffset,
+        straight_line: StraightLine,
+        width: BeamWidth,
+    ) -> Self {
         let squared_direction = tiling.dot(direction, direction);
-        let squared_cells = |count: u32| {
-            let count = i128::from(count);
-            tiling.squared_cell().saturating_mul(count * count)
-        };
-        let multiplied =
-            |squared_distance: i128| squared_distance.saturating_mul(squared_direction);
         let sides = match width {
             BeamWidth::Growing(shape) => SideLimits::Cone {
                 squared_cosine: shape.squared_cosine(),
                 max_squared_distance: match shape.end {
                     ConeEnd::Flat => i128::MAX,
-                    ConeEnd::Round => squared_cells(length),
+                    ConeEnd::Round => straight_line.max_squared_length,
                 },
             },
-            BeamWidth::Cells(width) => SideLimits::Line {
-                max_sideways: multiplied(squared_cells(width)),
-            },
+            BeamWidth::Cells(width) => {
+                let width = i128::from(width);
+                let squared_width = tiling.squared_cell().saturating_mul(width * width);
+                SideLimits::Line {
+                    max_sideways: squared_width.saturating_mul(squared_direction),
+                }
+            }
         };
         Self {
             squared_direction,
-            max_forward: multiplied(squared_cells(length)).isqrt(),
+            max_forward: straight_line.max_forward,
             sides,
         }
     }
@@ -995,32 +1013,46 @@ enum BeamWidth {
 }
 
 impl Beam {
-    /// Creates a beam from the viewpoint that is the closest to `towards`.
+    /// Creates a beam from the viewpoint that is the closest to the point at which it aims.
     fn new<C: CoordinateSystem>(
         grid: &RegularGrid<C>,
-        viewpoints: &[Viewpoint],
-        towards: CellPosition,
-        length: u32,
+        viewpoints: &[CellPoint],
+        aim: Aim,
         width: BeamWidth,
     ) -> Option<Self> {
+        let Aim {
+            towards,
+            length,
+            metric,
+        } = aim;
         let tiling = grid.coord_system().tiling();
-        let max_distance = match width {
-            BeamWidth::Growing(shape) => shape.max_distance(length),
-            BeamWidth::Cells(width) => length.saturating_add(width / 2).saturating_add(1),
-        };
         let mut beams = Vec::new();
         for &start in viewpoints {
-            start.for_each_way(grid, towards, |direction| {
+            start.for_each_way(grid, towards.cell, |to_cell| {
+                let direction = to_cell + towards.offset;
+                let straight_line = metric.straight_line(tiling, direction, length);
+                let cells = straight_line.cells;
+                let max_distance = match width {
+                    BeamWidth::Growing(shape) => shape.max_distance(cells),
+                    BeamWidth::Cells(width) => cells.saturating_add(width / 2).saturating_add(1),
+                };
                 beams.push(Self {
                     start,
                     direction,
-                    limits: BeamLimits::new(tiling, direction, length, width),
+                    limits: BeamLimits::new(tiling, direction, straight_line, width),
                     max_distance,
                 });
             });
         }
         let beams = beams.into_iter();
-        beams.min_by_key(|beam| tiling.dot(beam.direction, beam.direction))
+        let closest = beams.min_by_key(|beam| {
+            let CellPosition { x, y, z } = beam.start.cell;
+            // Two cells of a body can be as close as each other. The result does not depend on
+            // their order in the body.
+            (tiling.dot(beam.direction, beam.direction), z, y, x)
+        });
+        // Without a direction or a length, no cell is in front of the start.
+        closest.filter(|beam| length > 0 && beam.direction != ExactOffset::default())
     }
 
     /// Returns whether the beam covers the point at the end of this way from its start.
@@ -1063,21 +1095,13 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
                 max,
                 metric,
             },
-            Shape::Cone {
-                towards,
-                length,
-                shape,
-            } => {
+            Shape::Cone { aim, shape } => {
                 let width = BeamWidth::Growing(shape);
-                Reach::Beam(Beam::new(grid, &viewpoints, towards, length, width))
+                Reach::Beam(Beam::new(grid, &viewpoints, aim, width))
             }
-            Shape::Line {
-                towards,
-                length,
-                width,
-            } => {
+            Shape::Line { aim, width } => {
                 let width = BeamWidth::Cells(width);
-                Reach::Beam(Beam::new(grid, &viewpoints, towards, length, width))
+                Reach::Beam(Beam::new(grid, &viewpoints, aim, width))
             }
         };
         Self { grid, reach }
@@ -1148,7 +1172,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
     /// Calls `visit` with each way along which something on `viewpoint` can see a cell of the area.
     fn for_each_way_to_see(
         &self,
-        viewpoint: Viewpoint,
+        viewpoint: CellPoint,
         cell: CellPosition,
         visit: impl FnMut(ExactOffset),
     ) {
@@ -1180,7 +1204,7 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
         is_in_sight
     }
 
-    fn viewpoints(&self) -> &[Viewpoint] {
+    fn viewpoints(&self) -> &[CellPoint] {
         match &self.reach {
             Reach::Ring { viewpoints, .. } => viewpoints,
             Reach::Beam(Some(beam)) => slice::from_ref(&beam.start),
@@ -1251,7 +1275,8 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
         let half_size = match self.grid.coord_system().tiling() {
             // A corner is half a column and half a row away from the centre of its cell. The cells
             // of a cone are a whole number of columns and rows away from this centre, and its
-            // largest distance is also a whole number, so this is also enough from a corner.
+            // largest distance is also a whole number, so this is also enough from a corner or the
+            // middle of a side.
             Tiling::Square => length,
             // The rows are closer to each other than the columns. A short cone from a corner needs
             // the last row.

@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 0.14.0 (not released)
+
+### Changed
+
+- Updated `ghx_grid` to 0.14, which changes `Aim` and the corners from which areas start. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
+
 ## Version 0.13.0 (2027-01-01)
 
 ### Changed

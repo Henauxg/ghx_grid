@@ -21,7 +21,7 @@ pub enum Tiling {
 }
 
 /// The difference between two points of a grid, in units that give whole numbers for the centres
-/// and the corners of the cells.
+/// and the corners of the cells, and for the middles of the sides of a square.
 ///
 /// | | Square | Hex |
 /// | --- | --- | --- |
@@ -49,12 +49,14 @@ impl ExactOffset {
         Self { x, y, up }
     }
 
-    /// Returns whether this can lead from the centre of a cell to one of its corners, on a square
-    /// or a hex grid.
+    /// Returns whether this can lead from the centre of a cell to itself, to a corner, or to the
+    /// middle of a side, on a square or a hex grid.
     #[cfg(feature = "serde")]
-    pub(crate) fn is_corner(self) -> bool {
+    pub(crate) fn is_point_of_cell(self) -> bool {
         // In these units, the corners of a hex include those of a square.
-        self.up == 0 && HEX_CORNERS.contains(&(self.x, self.y))
+        let is_corner = HEX_CORNERS.contains(&(self.x, self.y));
+        let is_centre_or_side = self.x.unsigned_abs().saturating_add(self.y.unsigned_abs()) <= 1;
+        self.up == 0 && (is_corner || is_centre_or_side)
     }
 }
 
@@ -183,7 +185,7 @@ impl Tiling {
 
     /// Returns the number of steps to the centre of a cell, from the centre of another one. On a
     /// square grid, `way` can also start at a corner, which is one column and one row away from the
-    /// cells around it.
+    /// cells around it, or in the middle of a side, which is one column or one row away from them.
     #[inline]
     pub(crate) fn steps_away(self, way: ExactOffset) -> u64 {
         let on_layer = match self {
@@ -217,8 +219,9 @@ impl Tiling {
     }
 
     /// Returns how far a point is from the centre of a cell on the same layer. The point is the
-    /// centre or the corner of a cell. A corner is one column and one row, or one step, away from
-    /// the cells around it.
+    /// centre or the corner of a cell, or the middle of a side of a square. A corner is one column
+    /// and one row, or one step, away from the cells around it. The middle of a side is one column
+    /// or one row away from them.
     pub(crate) fn distance_on_layer(self, x: i64, y: i64) -> LayerDistance {
         match self {
             Self::Square => LayerDistance::Square {

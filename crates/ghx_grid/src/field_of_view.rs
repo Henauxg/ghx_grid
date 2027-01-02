@@ -4,12 +4,12 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 
 use crate::cell_geometry::{ExactOffset, Tiling};
+use crate::cell_point::CellPoint;
 use crate::coordinate_system::CoordinateSystem;
 use crate::line_walk::{CellOnWay, LineWalk, Step, STEPS_COUNT};
 use crate::obstacles::Obstacles;
 use crate::position::CellPosition;
 use crate::sight::LinesOfSight;
-use crate::viewpoint::Viewpoint;
 
 /// The lines of sight from a point to many cells. They share a part of their work.
 pub(crate) struct FieldOfView<'map, O: Obstacles> {
@@ -22,7 +22,7 @@ impl<'map, O: Obstacles> FieldOfView<'map, O> {
     /// Prepares the lines of sight along `ways`, which lead from the point to the centres of cells.
     pub(crate) fn new(
         map: &'map O,
-        from: Viewpoint,
+        from: CellPoint,
         ways: impl Iterator<Item = ExactOffset>,
     ) -> Self {
         Self {
@@ -91,7 +91,7 @@ impl<D: Copy> OutwardPaths<D> {
     /// Returns `None` if it is faster to follow each line.
     fn new<O: Obstacles<System: CoordinateSystem<Direction = D>>>(
         map: &O,
-        from: Viewpoint,
+        from: CellPoint,
         ways: impl Iterator<Item = ExactOffset>,
     ) -> Option<Self> {
         /// A box with more cells than this for each way takes longer than the lines.
@@ -184,7 +184,8 @@ impl<D: Copy> OutwardPaths<D> {
             if is_clear {
                 cell.view = View::Clear;
             }
-            // The cell where the paths start does not block them, but cells around a corner can.
+            // The cell where the paths start does not block them, but cells around a corner or a
+            // side can.
             if way != ExactOffset::default() && map.blocks_cell(pos) {
                 continue;
             }

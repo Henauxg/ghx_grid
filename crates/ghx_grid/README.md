@@ -63,7 +63,8 @@ assert!(grid.place(CellPosition::new_xy(7, 2), &ogre, rotation).is_none());
 
 - `metric` counts distances. A diagonal can cost 1, 2, alternately 1 and 2, or its real length.
 - `sight` finds the cells on a straight line, and says whether something blocks this line.
-- `area` describes explosions, auras, cones and lines. They can start at a cell, at a corner or from a large body, and stop at obstacles. A cone can have any width, and a flat or a round end.
+- `area` describes explosions, auras, cones and lines. They can start at the centre, a corner or a side of a cell, or from a large body, and stop at obstacles. Cones and lines can aim at the same points. A cone can have any width, and a flat or a round end. The length of a cone or a line can follow the same rule for diagonals as your game.
+- `cell_point` has these points: the centre, the corners, and the middle of each side of a square.
 - `edge_data` stores a value for each edge between two cells, such as a wall or a door.
 - `obstacles` has the trait `Obstacles`, which says what blocks movement or sight on your map. `GridData<_, bool>` and `EdgeData<_, bool>` already implement it. A `RegularGrid` also implements it, and nothing blocks there.
 
@@ -141,7 +142,7 @@ The crate needs Rust 1.95. With the features `bevy` or `reflect`, it needs Rust 
 
  | **ghx_grid** | **bevy**  |
  | :----------- | :-------- |
- | 0.10-0.13    | 0.20      |
+ | 0.10-0.14    | 0.20      |
  | 0.9          | 0.19      |
  | 0.8          | 0.18      |
  | 0.7          | 0.16-0.17 |

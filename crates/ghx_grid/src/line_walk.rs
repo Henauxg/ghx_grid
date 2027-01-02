@@ -4,10 +4,10 @@ use std::mem;
 use std::ops::{Add, Mul};
 
 use crate::cell_geometry::{ExactOffset, Tiling, SIDES_COUNT};
+use crate::cell_point::CellPoint;
 use crate::coordinate_system::CoordinateSystem;
 use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
-use crate::viewpoint::Viewpoint;
 
 /// How far a line can go across a pair of sides.
 const MAX_SLOPE: i64 = 1 << 30;
@@ -83,7 +83,7 @@ pub(crate) struct LineWalk<D, P> {
 impl<D: Copy> LineWalk<D, CellOnWay> {
     pub(crate) fn new<C: CoordinateSystem<Direction = D>>(
         grid: &RegularGrid<C>,
-        from: Viewpoint,
+        from: CellPoint,
     ) -> Self {
         let first_cells = cells_around(grid, from).into_iter();
         let first_cells = first_cells.map(|cell| FirstCell {
@@ -371,8 +371,8 @@ fn steps_across<C: CoordinateSystem>(
     })
 }
 
-/// Returns the cells that contain a point. If the point is a corner, there are several.
-fn cells_around<C: CoordinateSystem>(grid: &RegularGrid<C>, point: Viewpoint) -> Vec<CellOnWay> {
+/// Returns the cells that contain a point. There are several around a corner or a side.
+fn cells_around<C: CoordinateSystem>(grid: &RegularGrid<C>, point: CellPoint) -> Vec<CellOnWay> {
     let mut cells = vec![CellOnWay {
         pos: point.cell,
         centre: ExactOffset::default(),
