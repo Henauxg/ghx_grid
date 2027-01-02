@@ -3,7 +3,7 @@
 use std::mem;
 use std::ops::{Add, Mul};
 
-use crate::cell_geometry::{ExactOffset, Tiling, SIDES_COUNT};
+use crate::cell_geometry::{ExactOffset, Tiling, SIDE_PAIRS_COUNT};
 use crate::cell_point::CellPoint;
 use crate::coordinate_system::CoordinateSystem;
 use crate::position::CellPosition;
@@ -13,7 +13,7 @@ use crate::regular_grid::RegularGrid;
 const MAX_SLOPE: i64 = 1 << 30;
 
 /// The number of steps from a cell, for the tiling that has the most.
-pub(crate) const STEPS_COUNT: usize = 2 * SIDES_COUNT;
+pub(crate) const STEPS_COUNT: usize = 2 * SIDE_PAIRS_COUNT;
 
 /// A step to a neighbour.
 #[derive(Clone, Copy)]
@@ -24,7 +24,7 @@ pub(crate) struct Step<D> {
     /// The way to the centre of the neighbour.
     pub(crate) offset: ExactOffset,
     /// How far the step goes across each pair of sides.
-    slopes: [i64; SIDES_COUNT],
+    slopes: [i64; SIDE_PAIRS_COUNT],
 }
 
 /// The steps through a pair of sides, or `None` if no direction of the grid goes through them.
@@ -73,7 +73,7 @@ struct FirstCell<P> {
 /// if an axis loops.
 pub(crate) struct LineWalk<D, P> {
     tiling: Tiling,
-    steps: [StepsAcross<D>; SIDES_COUNT],
+    steps: [StepsAcross<D>; SIDE_PAIRS_COUNT],
     from: ExactOffset,
     first_cells: Vec<FirstCell<P>>,
     /// The memory of [`Line::front`], for the next line.
@@ -136,7 +136,7 @@ impl<D: Copy, P: Copy + PartialEq> LineWalk<D, P> {
     /// `visit` receives each cell that the line reaches, in the order of the line, except those
     /// that it only touches at one point.
     ///
-    /// It does not follow a line that is too long. In some directions, the limit is 2^28 cells.
+    /// It does not follow a line that is too long. In some directions, the limit is 2^27 cells.
     #[inline]
     pub(crate) fn follow(
         &mut self,
@@ -171,7 +171,7 @@ impl<D: Copy, P: Copy + PartialEq> LineWalk<D, P> {
 struct CellOnLine<P, N> {
     place: P,
     /// For each pair of sides, the moment when the line crosses the one that is in its direction.
-    moments: [N; SIDES_COUNT],
+    moments: [N; SIDE_PAIRS_COUNT],
 }
 
 impl<P, N: Copy + Ord + Add<Output = N>> CellOnLine<P, N> {
@@ -198,7 +198,7 @@ struct Crossing<'walk, D, N> {
     /// `None` if no direction of the grid goes through these sides.
     step: Option<&'walk Step<D>>,
     /// How much later the line crosses the sides of the next cell, for each pair of sides.
-    delays: [N; SIDES_COUNT],
+    delays: [N; SIDE_PAIRS_COUNT],
 }
 
 /// A line to the centre of a cell.
@@ -206,7 +206,7 @@ struct Crossing<'walk, D, N> {
 /// A moment says how far the line is, from 0 at its start to [`end`](Self::end). The unit is chosen
 /// so that each side is crossed at a whole number, which makes the results exact.
 struct Line<'walk, D, P, N> {
-    crossings: [Crossing<'walk, D, N>; SIDES_COUNT],
+    crossings: [Crossing<'walk, D, N>; SIDE_PAIRS_COUNT],
     end: N,
     /// The cells that contain the current point of the line.
     front: Vec<CellOnLine<P, N>>,
@@ -221,7 +221,7 @@ where
     /// of `front`.
     fn new(
         walk: &'walk LineWalk<D, P>,
-        slopes: [i64; SIDES_COUNT],
+        slopes: [i64; SIDE_PAIRS_COUNT],
         mut front: Vec<CellOnLine<P, N>>,
     ) -> Self {
         let sides = walk.tiling.sides();
@@ -234,7 +234,7 @@ where
 
         front.clear();
         for &FirstCell { place, centre } in &walk.first_cells {
-            let mut moments = [end + end; SIDES_COUNT];
+            let mut moments = [end + end; SIDE_PAIRS_COUNT];
             let values = moments.iter_mut().zip(sides).zip(slopes).zip(units);
             for (((moment, sides), slope), unit) in values {
                 if slope != 0 {
@@ -248,7 +248,7 @@ where
         let mut each_slope = slopes.into_iter();
         let crossings = walk.steps.each_ref().map(|steps| {
             let step = each_slope.next().and_then(|slope| steps.towards(slope));
-            let mut delays = [N::from(0); SIDES_COUNT];
+            let mut delays = [N::from(0); SIDE_PAIRS_COUNT];
             if let Some(step) = step {
                 let values = delays.iter_mut().zip(step.slopes).zip(slopes).zip(units);
                 for (((delay, step_slope), slope), unit) in values {
@@ -346,7 +346,7 @@ where
 fn steps_across<C: CoordinateSystem>(
     grid: &RegularGrid<C>,
     cell: CellPosition,
-) -> [StepsAcross<C::Direction>; SIDES_COUNT] {
+) -> [StepsAcross<C::Direction>; SIDE_PAIRS_COUNT] {
     let system = grid.coord_system();
     let sides = system.tiling().sides();
     let mut ranks = 0..;

@@ -4,7 +4,9 @@
 
 ### Added
 
-- `cell_point::CellPoint`, the centre of a cell, one of its corners, or the middle of a side of a square. Areas can start there, and cones and lines can aim there
+- `cell_point::CellPoint`, the centre of a cell, one of its corners, or the middle of one of its sides. Areas can start there, and cones and lines can aim there
+- `area::MAX_EXACT_AXIS`, the largest number of cells on an axis for which cones and lines are exact
+- `Area::half_open_line`, a line without the cells that are exactly on one of its two edges. From the centre of a cell on a square grid, a line of width 2 along a row then covers 2 rows instead of 3
 - `Aim::measured_in`, which counts the length of a cone or a line in a `Metric`. For example, 6 cells on a diagonal are 6 steps with `Diagonals::One`
 
 ### Changed
@@ -13,6 +15,8 @@
 - `AreaOrigin::corner` is now `CellPoint::corner`. `Area::ball`, `Area::ring`, `Area::cone` and `Area::line` take this point directly. To get an `AreaOrigin`, use `AreaOrigin::point`
 - The cone or the line of a body no longer depends on the order of its cells if two of them are equally close to the target, for example if the body has the shape of an L. It can then start from another cell than in version 0.13
 - With `serde` and in the scenes of Bevy, the saved format of cones, lines, `Aim` and areas that start at a corner is different. This version cannot read those of version 0.13 or earlier
+- On a hex grid, the units of `cell_geometry::ExactOffset` are twice as fine, so that the middle of a side is a whole number. This only matters if you read these offsets, or if you wrote a `CoordinateSystem` with `Tiling::Hex`: multiply the numbers of its `exact_offset` by 2
+- A cone or a line can contain wrong cells if an axis has more than 2^23 cells, instead of 2^24. On a hex grid, a line of sight cannot be longer than about 2^27 cells in some directions, instead of 2^28
 
 To update:
 

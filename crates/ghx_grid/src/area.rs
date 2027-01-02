@@ -27,12 +27,24 @@ use crate::position::CellPosition;
 use crate::regular_grid::RegularGrid;
 use crate::sight::LinesOfSight;
 
+/// The largest number of cells on an axis of a grid for which cones and lines are exact.
+///
+/// It is the same for every kind of grid. On an axis with more cells, a cone or a line can contain
+/// wrong cells.
+///
+/// There is one exception, at any size. If [`Aim::measured_in`] gets a metric that uses
+/// [`Diagonals::StraightLine`] only on a layer or only between layers, the length is rounded. The
+/// end of a cone or a line can then contain a cell that is too far by a tiny fraction of a cell.
+pub const MAX_EXACT_AXIS: u32 = 1 << 23;
+
 /// The point or the body from which an [`Area`] starts.
 ///
 /// A [`CellPoint`] converts into it. A [`CellPosition`] or its coordinates convert into the centre
 /// of this cell, and a list of positions converts into a body.
 ///
-/// The cells around a corner, and the two cells of a side, are at a distance of 1 from it.
+/// The cells around a corner, and the two cells of a side, are at a distance of 1 from it. On a hex
+/// grid, [`Diagonals::StraightLine`] also rounds the distance from a side to the two cells at its
+/// ends to 1.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
@@ -160,6 +172,10 @@ pub enum Spread {
     ///
     /// The cell of an origin never blocks its own sight. But the cells around a corner or a side
     /// can block. If an actor looks from there, leave its own cells out of the [`Obstacles`].
+    ///
+    /// A line of sight also stops where it leaves the grid. The edge of a hex grid is not straight,
+    /// so from a corner or a side on this edge, some cells can be out of sight even if nothing
+    /// blocks.
     InSight,
     /// Those in sight, and those that can be reached from them by going from neighbour to neighbour
     /// within the area.
@@ -183,6 +199,11 @@ pub struct Aim {
 impl Aim {
     /// Aims at `towards`, which only gives the direction. It can be closer or further away than
     /// `length`, which is a number of cells in a straight line.
+    ///
+    /// The length counts from the point where the cone or the line starts. If this is a corner or a
+    /// side of a cell, a slanted line can leave out another cell whose centre is exactly `length`
+    /// away from the centre of this cell. To count from the centre, start there. On a square grid,
+    /// [`Area::half_open_line`] can then still cover an even number of rows.
     #[must_use]
     pub fn new(towards: impl Into<CellPoint>, length: u32) -> Self {
         Self {
@@ -204,6 +225,7 @@ impl Aim {
     /// the same distance from the origin everywhere, in a straight line.
     ///
     /// If the metric ignores the height, a cone or a line that goes straight up or down has no end.
+    /// Some metrics round the length: see [`MAX_EXACT_AXIS`].
     ///
     /// ```
     /// use ghx_grid::area::{Aim, Area};
@@ -453,7 +475,7 @@ const fn divide(number: u8, divisor: u8) -> Option<NonZeroU8> {
 ///
 /// If the origin is outside the grid, the area is empty. A cone or a line is also empty if the cell
 /// at which it aims is outside the grid, and it can contain wrong cells if an axis has more than
-/// 2^24 cells.
+/// [`MAX_EXACT_AXIS`] cells.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 #[cfg_attr(
@@ -492,9 +514,30 @@ enum AreaKind {
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 enum Shape {
-    Ring { min: u32, max: u32, metric: Metric },
-    Cone { aim: Aim, shape: ConeShape },
-    Line { aim: Aim, width: u32 },
+    Ring {
+        min: u32,
+        max: u32,
+        metric: Metric,
+    },
+    Cone {
+        aim: Aim,
+        shape: ConeShape,
+    },
+    Line {
+        aim: Aim,
+        width: u32,
+        edges: LineEdges,
+    },
+}
+
+/// Whether a line has the cells that are exactly on its edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "reflect", derive(Reflect))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+enum LineEdges {
+    Closed,
+    /// Only those on one side, which does not depend on the way in which the line goes.
+    HalfOpen,
 }
 
 impl Area {
@@ -526,12 +569,14 @@ impl Area {
     ///
     /// On a square grid, a cone from a corner along a row or a column leaves out the cells that
     /// touch this corner, if the angle between its sides is less than 90°. A short line adds those
-    /// that are in front of it:
+    /// that are in front of the corner. On a hex grid, this line can also have cells that do not
+    /// touch the corner, so the example only keeps those in a ball of radius 1:
     ///
     /// ```
     /// use ghx_grid::area::{Aim, Area, ConeShape};
     /// use ghx_grid::cartesian::direction::CartesianDirection;
     /// use ghx_grid::cell_point::CellPoint;
+    /// use ghx_grid::metric::{Diagonals, Metric};
     /// use ghx_grid::regular_grid::RegularGrid;
     ///
     /// let grid = RegularGrid::new_cartesian_2d(9, 9);
@@ -541,10 +586,16 @@ impl Area {
     /// let target = corner((8, 4)).ok_or("no corner")?;
     /// let cone = Area::cone(start, Aim::new(target, 3), ConeShape::default());
     /// assert_eq!(cone.cells(&grid).count(), 4);
-    /// let beside = Area::line(start, Aim::new(target, 1), 2);
+    /// let touching = Area::ball(start, 1, Metric::new(Diagonals::Two));
+    /// let beside = Area::line(start, Aim::new(target, 1), 2).and(touching);
     /// assert_eq!(cone.or(beside).cells(&grid).count(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    ///
+    /// A cone from the side of a hex can also leave out the cells at its start. If the side is
+    /// between two rows and the cone goes along them, add the short line without the ball, because
+    /// one of these cells does not touch the middle of the side. If the side is between two cells
+    /// of the same row, a cone along this row already has the cell at its start.
     ///
     /// If an axis loops, the cone goes the shortest way to the point at which it aims. If its
     /// length or its width is about as long as this axis or longer, it goes around it about once,
@@ -554,11 +605,20 @@ impl Area {
         Self::from_origin(origin, Shape::Cone { aim, shape })
     }
 
-    /// Creates a line from `origin` that is `width` cells wide.
+    /// Creates a line from `origin` that is `width` cells wide. On a 3D grid, it is round around
+    /// its direction.
     ///
-    /// From the centre of a cell, the line covers the same number of cells on both sides, so a
-    /// width of 2 covers 3 cells. From a corner or the middle of a side, it can cover 2,
-    /// as in the example of [`CellPoint`].
+    /// A cell whose centre is exactly on the edge of the line is in it. So on a square grid, a line
+    /// along a row can cover one more row than its width. On a hex grid, the rows are closer to
+    /// each other than the cells of a row, so a wide line can cover several more:
+    ///
+    /// - From the centre of a cell, a width of 1 covers 1 row, and a width of 2 covers 3.
+    /// - From a corner or a side between two rows, a width of 1 or 2 covers 2 rows, and a width of
+    ///   3 covers 4. The example of [`CellPoint`] shows such a line.
+    /// - The corner of a hex is closer to one of the two rows, so a width of 1 only covers this
+    ///   row.
+    ///
+    /// On a square grid, [`half_open_line`](Self::half_open_line) leaves out the additional row.
     ///
     /// Cells that are neighbours on a diagonal are more than 1 cell apart in a straight line. From
     /// the centre of a cell, a line of length 1 in the direction of a diagonal does not reach the
@@ -574,7 +634,40 @@ impl Area {
     /// depend on which cell is given for a corner or a side.
     #[must_use]
     pub fn line(origin: impl Into<AreaOrigin>, aim: Aim, width: u32) -> Self {
-        Self::from_origin(origin, Shape::Line { aim, width })
+        let edges = LineEdges::Closed;
+        Self::from_origin(origin, Shape::Line { aim, width, edges })
+    }
+
+    /// Creates a line like [`line`](Self::line), but leaves out the cells whose centre is exactly
+    /// on one of its two edges. So on a 2D square grid, a line along a row or a column has its
+    /// exact width, from a centre, a corner or a side.
+    ///
+    /// It leaves out the edge on the side of the smaller rows, or of the smaller columns if the
+    /// line follows a column. A line that goes the opposite way leaves out the same side.
+    ///
+    /// On a 3D grid, where a line is round, each cell on the edge is compared with the closest
+    /// point in the middle of the line. It is left out if its row is smaller. If the rows are
+    /// equal, the columns decide, and then the layers. So on a square grid, a line along a row or a
+    /// column has its exact width on its own layer.
+    ///
+    /// On a layer of a hex grid, no row is exactly on the edge of a line along the rows. From the
+    /// centre of a cell, a width of 2 still covers 3 rows. To cover 2, start from a side between
+    /// them.
+    ///
+    /// ```
+    /// use ghx_grid::area::{Aim, Area};
+    /// use ghx_grid::regular_grid::RegularGrid;
+    ///
+    /// let grid = RegularGrid::new_cartesian_2d(8, 8);
+    /// let aim = Aim::new((6, 3), 2);
+    /// assert_eq!(Area::line((1, 3), aim, 2).cells(&grid).count(), 6);
+    /// let line = Area::half_open_line((1, 3), aim, 2);
+    /// assert!(line.cells(&grid).eq([(2, 3), (3, 3), (2, 4), (3, 4)].map(Into::into)));
+    /// ```
+    #[must_use]
+    pub fn half_open_line(origin: impl Into<AreaOrigin>, aim: Aim, width: u32) -> Self {
+        let edges = LineEdges::HalfOpen;
+        Self::from_origin(origin, Shape::Line { aim, width, edges })
     }
 
     /// Creates a box from the cells at two of its opposite ends. It contains both cells.
@@ -969,6 +1062,7 @@ enum SideLimits {
     Line {
         /// The largest value of 4 times the squared distance to the middle of the line.
         max_sideways: i128,
+        edges: LineEdges,
     },
 }
 
@@ -988,11 +1082,12 @@ impl BeamLimits {
                     ConeEnd::Round => straight_line.max_squared_length,
                 },
             },
-            BeamWidth::Cells(width) => {
+            BeamWidth::Cells { width, edges } => {
                 let width = i128::from(width);
                 let squared_width = tiling.squared_cell().saturating_mul(width * width);
                 SideLimits::Line {
                     max_sideways: squared_width.saturating_mul(squared_direction),
+                    edges,
                 }
             }
         };
@@ -1009,7 +1104,7 @@ enum BeamWidth {
     /// The width of a cone, which grows with the distance.
     Growing(ConeShape),
     /// The width of a line, in cells.
-    Cells(u32),
+    Cells { width: u32, edges: LineEdges },
 }
 
 impl Beam {
@@ -1034,7 +1129,9 @@ impl Beam {
                 let cells = straight_line.cells;
                 let max_distance = match width {
                     BeamWidth::Growing(shape) => shape.max_distance(cells),
-                    BeamWidth::Cells(width) => cells.saturating_add(width / 2).saturating_add(1),
+                    BeamWidth::Cells { width, .. } => {
+                        cells.saturating_add(width / 2).saturating_add(1)
+                    }
                 };
                 beams.push(Self {
                     start,
@@ -1077,11 +1174,33 @@ impl Beam {
                     && squared_distance.saturating_mul(numerator.into())
                         <= squared_forward.saturating_mul(denominator.into())
             }
-            SideLimits::Line { max_sideways } => {
+            SideLimits::Line {
+                max_sideways,
+                edges,
+            } => {
                 let squared_sideways = squared_distance.saturating_sub(squared_forward);
-                squared_sideways.saturating_mul(4) <= max_sideways
+                let sideways = squared_sideways.saturating_mul(4);
+                if sideways == max_sideways && edges == LineEdges::HalfOpen {
+                    self.is_on_kept_side(way, forward)
+                } else {
+                    sideways <= max_sideways
+                }
             }
         }
+    }
+
+    /// Returns whether a half-open line keeps its edge on the side of this cell, which is the side
+    /// of the larger rows. If the cell has the same row as the middle of the line, the columns
+    /// decide, and then the layers. The layers come last, so that a line along a row and the same
+    /// line along a column have the same shape.
+    fn is_on_kept_side(&self, way: ExactOffset, forward: i128) -> bool {
+        let sideways = |way: i64, direction: i64| {
+            i128::from(way) * self.limits.squared_direction - i128::from(direction) * forward
+        };
+        let rows = sideways(way.y, self.direction.y);
+        let columns = sideways(way.x, self.direction.x);
+        let layers = sideways(way.up, self.direction.up);
+        (rows, columns, layers) >= (0, 0, 0)
     }
 }
 
@@ -1099,8 +1218,8 @@ impl<'grid, C: CoordinateSystem> Geometry<'grid, C> {
                 let width = BeamWidth::Growing(shape);
                 Reach::Beam(Beam::new(grid, &viewpoints, aim, width))
             }
-            Shape::Line { aim, width } => {
-                let width = BeamWidth::Cells(width);
+            Shape::Line { aim, width, edges } => {
+                let width = BeamWidth::Cells { width, edges };
                 Reach::Beam(Beam::new(grid, &viewpoints, aim, width))
             }
         };

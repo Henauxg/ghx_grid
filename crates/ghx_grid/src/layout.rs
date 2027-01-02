@@ -154,16 +154,19 @@ impl GridLayout {
     pub fn offset<C: CoordinateSystem>(&self, cell: CellPosition, delta: GridDelta) -> [f32; 3] {
         let system = C::default();
         let ExactOffset { x, y, up } = system.exact_offset(cell, delta);
-        let rows = match system.tiling() {
-            Tiling::Square => y as f32 / 2.0,
-            Tiling::Hex => y as f32 / 3.0 * HEX_ROW_SPACING,
+        let tiling = system.tiling();
+        let units = tiling.units_per_cell() as f32;
+        let rows = y as f32 / tiling.units_per_row() as f32;
+        let row_spacing = match tiling {
+            Tiling::Square => 1.0,
+            Tiling::Hex => HEX_ROW_SPACING,
         };
         let axes = Axes::new::<C>(self.hex_top);
         let size = axes.to_local(self.cell_size);
         let way = LocalPoint {
-            along_row: x as f32 / 2.0 * size.along_row,
-            across_rows: rows * size.across_rows,
-            up: up as f32 / 2.0 * size.up,
+            along_row: x as f32 / units * size.along_row,
+            across_rows: rows * row_spacing * size.across_rows,
+            up: up as f32 / units * size.up,
         };
         // The opposite of a point is its mirror in a grid without size.
         axes.to_world(axes.flip(way, LocalPoint::default()))

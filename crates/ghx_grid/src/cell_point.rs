@@ -9,7 +9,6 @@ use bevy::reflect::Reflect;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::cartesian::direction::CartesianDirection;
 use crate::cell_geometry::ExactOffset;
 use crate::coordinate_system::CoordinateSystem;
 use crate::position::CellPosition;
@@ -22,6 +21,10 @@ use crate::regular_grid::RegularGrid;
 /// Several cells share a corner or a side. If you create the same point from two of these cells,
 /// the two values are not equal. On a grid that does not loop, areas that start there still have
 /// the same cells.
+///
+/// A corner or a side does not belong to one cell more than to another. So a cone or a line that
+/// starts there can contain the cell that you gave. If it is the cell of an actor, remove it with
+/// [`Area::except`](crate::area::Area::except).
 ///
 /// Only use a corner or a side on grids whose cells have the same shape.
 ///
@@ -112,16 +115,15 @@ impl CellPoint {
         grid.contains(cell).then_some(Self { cell, offset })
     }
 
-    /// The middle of a side of `cell`, at half the height of its layer. Only square grids have
-    /// this point.
+    /// The middle of a side of `cell`, at half the height of its layer.
     ///
     /// Returns `None` if the side is the top or the bottom of a cell of a 3D grid, if it is
-    /// `ZForward` or `ZBackward` on a 2D grid, or if the cell is outside the grid.
+    /// `ZForward` or `ZBackward` on a 2D square grid, or if the cell is outside the grid.
     #[must_use]
-    pub fn side<C: CoordinateSystem<Direction = CartesianDirection>>(
+    pub fn side<C: CoordinateSystem>(
         grid: &RegularGrid<C>,
         cell: impl Into<CellPosition>,
-        side: CartesianDirection,
+        side: C::Direction,
     ) -> Option<Self> {
         let cell = cell.into();
         let system = grid.coord_system();

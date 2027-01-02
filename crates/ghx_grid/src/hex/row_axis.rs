@@ -71,7 +71,7 @@ impl RowAxis {
     #[inline]
     pub(super) fn exact_offset(self, from: CellPosition, delta: GridDelta) -> ExactOffset {
         let AxialDelta { q, r, layer } = self.axial_delta(self.is_odd_row(from), delta);
-        ExactOffset::new(2 * q + r, 3 * r, 2 * layer)
+        ExactOffset::new(4 * q + 2 * r, 6 * r, 4 * layer)
     }
 
     pub(super) fn rotate(

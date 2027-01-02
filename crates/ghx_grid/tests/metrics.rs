@@ -74,6 +74,36 @@ fn the_height_has_a_setting_of_its_own() {
 }
 
 #[test]
+fn the_layers_of_a_hex_grid_count_as_one_cell_each() {
+    let grid = RegularGrid::new_hex_3d(9, 9, 9);
+    // 3 columns and 5 layers
+    let (from, to) = (CellPosition::new(1, 1, 1), CellPosition::new(4, 6, 1));
+    let straight = Diagonals::StraightLine;
+    for (diagonals, vertical, expected) in [
+        (Diagonals::Two, Some(Diagonals::Two), 8),
+        (Diagonals::Two, Some(Diagonals::One), 5),
+        (Diagonals::Two, Some(Diagonals::Alternating), 6),
+        (Diagonals::Two, None, 3),
+        // The square root of 3 * 3 + 5 * 5
+        (straight, Some(straight), 6),
+        (Diagonals::Two, Some(straight), 6),
+        (straight, Some(Diagonals::Two), 8),
+    ] {
+        let metric = Metric::new(diagonals).with_vertical(vertical);
+        let distance = metric.distance(&grid, from, to);
+        assert_eq!(distance, expected, "{diagonals:?}, {vertical:?}");
+    }
+
+    let ball = |vertical| {
+        let metric = Metric::new(Diagonals::Two).with_vertical(Some(vertical));
+        Area::ball((4, 4, 4), 2, metric).cells(&grid).count()
+    };
+    // 19 cells on the layer of the centre, 7 on the layers next to it, and 1 on the next ones
+    assert_eq!(ball(Diagonals::Two), 19 + 2 * 7 + 2);
+    assert_eq!(ball(Diagonals::One), 5 * 19);
+}
+
+#[test]
 fn a_distance_can_go_around_a_loop() {
     let grid = RegularGrid::new_hex_2d(8, 8).looping_x();
     let metric = Metric::new(Diagonals::StraightLine);

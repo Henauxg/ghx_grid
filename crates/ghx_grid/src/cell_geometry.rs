@@ -20,14 +20,14 @@ pub enum Tiling {
     Hex,
 }
 
-/// The difference between two points of a grid, in units that give whole numbers for the centres
-/// and the corners of the cells, and for the middles of the sides of a square.
+/// The difference between two points of a grid, in units that give whole numbers for the centres,
+/// the corners and the middles of the sides of the cells.
 ///
 /// | | Square | Hex |
 /// | --- | --- | --- |
-/// | `x` | 2 for each column | 2 for each column, 1 for the shift of a row |
-/// | `y` | 2 for each row | 3 for each row |
-/// | `up` | 2 for each layer | 2 for each layer |
+/// | `x` | 2 for each column | 4 for each column, 2 for the shift of a row |
+/// | `y` | 2 for each row | 6 for each row |
+/// | `up` | 2 for each layer | 4 for each layer |
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
@@ -53,10 +53,10 @@ impl ExactOffset {
     /// middle of a side, on a square or a hex grid.
     #[cfg(feature = "serde")]
     pub(crate) fn is_point_of_cell(self) -> bool {
-        // In these units, the corners of a hex include those of a square.
-        let is_corner = HEX_CORNERS.contains(&(self.x, self.y));
-        let is_centre_or_side = self.x.unsigned_abs().saturating_add(self.y.unsigned_abs()) <= 1;
-        self.up == 0 && (is_corner || is_centre_or_side)
+        let is_on_hex =
+            HEX_CORNERS.contains(&(self.x, self.y)) || HEX_SIDES.contains(&(self.x, self.y));
+        let is_on_square = (-1..=1).contains(&self.x) && (-1..=1).contains(&self.y);
+        self.up == 0 && (is_on_hex || is_on_square)
     }
 }
 
@@ -89,7 +89,10 @@ impl Sub for ExactOffset {
 }
 
 /// The corners of a hex, from its centre.
-const HEX_CORNERS: [(i64, i64); 6] = [(0, 2), (1, 1), (1, -1), (0, -2), (-1, -1), (-1, 1)];
+const HEX_CORNERS: [(i64, i64); 6] = [(0, 4), (2, 2), (2, -2), (0, -4), (-2, -2), (-2, 2)];
+
+/// The middles of the sides of a hex, from its centre.
+const HEX_SIDES: [(i64, i64); 6] = [(2, 0), (1, 3), (-1, 3), (-2, 0), (-1, -3), (1, -3)];
 
 /// Two parallel sides of a cell.
 pub(crate) struct Sides {
@@ -100,7 +103,7 @@ pub(crate) struct Sides {
 }
 
 /// The number of pairs of sides of a cell, for the tiling that has the most.
-pub(crate) const SIDES_COUNT: usize = 4;
+pub(crate) const SIDE_PAIRS_COUNT: usize = 4;
 
 impl Sides {
     const fn new(x: i64, y: i64, up: i64, distance: i64) -> Self {
@@ -118,18 +121,18 @@ impl Sides {
     }
 }
 
-const SQUARE_SIDES: [Sides; SIDES_COUNT] = [
+const SQUARE_SIDE_PAIRS: [Sides; SIDE_PAIRS_COUNT] = [
     Sides::new(1, 0, 0, 1),
     Sides::new(0, 1, 0, 1),
     Sides::new(0, 0, 1, 1),
     // A square has one pair less than a hex. No line goes across this one.
     Sides::new(0, 0, 0, 1),
 ];
-const HEX_SIDES: [Sides; SIDES_COUNT] = [
-    Sides::new(1, 0, 0, 1),
-    Sides::new(1, 1, 0, 2),
-    Sides::new(1, -1, 0, 2),
-    Sides::new(0, 0, 1, 1),
+const HEX_SIDE_PAIRS: [Sides; SIDE_PAIRS_COUNT] = [
+    Sides::new(1, 0, 0, 2),
+    Sides::new(1, 1, 0, 4),
+    Sides::new(1, -1, 0, 4),
+    Sides::new(0, 0, 1, 2),
 ];
 
 /// How far a point is from the centre of a cell on the same layer.
@@ -141,10 +144,10 @@ pub(crate) enum LayerDistance {
 impl Tiling {
     /// Returns each pair of sides. A square has fewer than a hex, so its last pair is one that no
     /// line crosses.
-    pub(crate) fn sides(self) -> &'static [Sides; SIDES_COUNT] {
+    pub(crate) fn sides(self) -> &'static [Sides; SIDE_PAIRS_COUNT] {
         match self {
-            Self::Square => &SQUARE_SIDES,
-            Self::Hex => &HEX_SIDES,
+            Self::Square => &SQUARE_SIDE_PAIRS,
+            Self::Hex => &HEX_SIDE_PAIRS,
         }
     }
 
@@ -160,12 +163,30 @@ impl Tiling {
         }
     }
 
+    /// Returns how many units of an [`ExactOffset`] a column or a layer has.
+    #[inline]
+    pub(crate) fn units_per_cell(self) -> i64 {
+        match self {
+            Self::Square => 2,
+            Self::Hex => 4,
+        }
+    }
+
+    /// Returns how many units of an [`ExactOffset`] a row has.
+    #[inline]
+    pub(crate) fn units_per_row(self) -> i64 {
+        match self {
+            Self::Square => 2,
+            Self::Hex => 6,
+        }
+    }
+
     /// Returns the squared distance between the centres of two neighbours, in the units of
     /// [`dot`](Self::dot).
     pub(crate) fn squared_cell(self) -> i128 {
         match self {
             Self::Square => 4,
-            Self::Hex => 12,
+            Self::Hex => 48,
         }
     }
 
@@ -177,8 +198,8 @@ impl Tiling {
         match self {
             Self::Square => [x / 2, y / 2, up / 2],
             Self::Hex => {
-                let row = y / 3;
-                [(x - row) / 2, row, up / 2]
+                let row = y / 6;
+                [(x - 2 * row) / 4, row, up / 4]
             }
         }
     }
@@ -192,7 +213,7 @@ impl Tiling {
             Self::Square => way.x.unsigned_abs().div_ceil(2) + way.y.unsigned_abs().div_ceil(2),
             Self::Hex => hex_steps(way.x, way.y),
         };
-        on_layer + way.up.unsigned_abs() / 2
+        on_layer + (way.up / self.units_per_cell()).unsigned_abs()
     }
 
     /// Returns the number of neighbours of a cell from which a step to this cell goes away from the
@@ -214,14 +235,14 @@ impl Tiling {
     fn is_centre(self, x: i64, y: i64) -> bool {
         match self {
             Self::Square => x % 2 == 0 && y % 2 == 0,
-            Self::Hex => y % 3 == 0 && (x - y / 3) % 2 == 0,
+            Self::Hex => y % 6 == 0 && (x - y / 3) % 4 == 0,
         }
     }
 
     /// Returns how far a point is from the centre of a cell on the same layer. The point is the
-    /// centre or the corner of a cell, or the middle of a side of a square. A corner is one column
-    /// and one row, or one step, away from the cells around it. The middle of a side is one column
-    /// or one row away from them.
+    /// centre or the corner of a cell, or the middle of a side. On a square grid, a corner is one
+    /// column and one row away from the cells around it, and the middle of a side is one column or
+    /// one row away from its two cells. On a hex grid, both are one step away from these cells.
     pub(crate) fn distance_on_layer(self, x: i64, y: i64) -> LayerDistance {
         match self {
             Self::Square => LayerDistance::Square {
@@ -232,7 +253,8 @@ impl Tiling {
                 steps: hex_steps(x, y),
             },
             Self::Hex => {
-                let centres = HEX_CORNERS.iter().map(|(dx, dy)| (x - dx, y - dy));
+                let edge = HEX_CORNERS.iter().chain(&HEX_SIDES);
+                let centres = edge.map(|(dx, dy)| (x - dx, y - dy));
                 let steps = centres
                     .filter(|&(x, y)| self.is_centre(x, y))
                     .map(|(x, y)| hex_steps(x, y) + 1);
@@ -257,8 +279,8 @@ impl Tiling {
 }
 
 fn hex_steps(x: i64, y: i64) -> u64 {
-    let r = y / 3;
-    let q = (x - r) / 2;
+    let r = y / 6;
+    let q = (x - 2 * r) / 4;
     q.unsigned_abs()
         .max(r.unsigned_abs())
         .max((q + r).unsigned_abs())

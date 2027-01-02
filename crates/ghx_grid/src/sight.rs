@@ -3,7 +3,8 @@
 //! A line goes from the centre of a cell to the centre of another one. If an axis loops, it goes
 //! the shortest way.
 //!
-//! A line cannot be longer than about 2^28 cells. Nothing is seen further away.
+//! A line that is too long has no cells, and nothing is seen at its end. The limit depends on the
+//! kind of grid and on the direction. It is at least about 2^27 cells.
 
 use crate::cell_geometry::ExactOffset;
 use crate::cell_point::CellPoint;

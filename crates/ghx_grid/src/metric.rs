@@ -123,7 +123,7 @@ impl Metric {
     /// Returns the distance from a [`CellPoint`](crate::cell_point::CellPoint) to the centre of a
     /// cell.
     pub(crate) fn measure(self, tiling: Tiling, offset: ExactOffset) -> u32 {
-        let layers = offset.up.unsigned_abs() / 2;
+        let layers = (offset.up / tiling.units_per_cell()).unsigned_abs();
         let is_straight = self.diagonals == Diagonals::StraightLine;
         if is_straight && self.vertical == Some(Diagonals::StraightLine) {
             return straight_length(tiling, offset);
@@ -206,11 +206,9 @@ impl Metric {
     /// Returns the length of an arrow, where a diagonal can count in part. The unit is a cell
     /// divided by [`PARTS_OF_CELL`]. Only the square roots are rounded.
     fn exact_length(self, tiling: Tiling, arrow: ExactOffset) -> u128 {
-        /// The units of an [`ExactOffset`] on a square grid are half cells.
-        const PARTS_OF_HALF_CELL: u128 = PARTS_OF_CELL as u128 / 2;
-
         let ExactOffset { x, y, up } = arrow;
-        let half_cells = |count: i64| u128::from(count.unsigned_abs()) * PARTS_OF_HALF_CELL;
+        let parts_per_unit = i64::from(PARTS_OF_CELL) / tiling.units_per_cell();
+        let in_parts = |units: i64| u128::from((units * parts_per_unit).unsigned_abs());
         let on_layer = match (self.diagonals, tiling) {
             (Diagonals::StraightLine, _) => {
                 let arrow = ExactOffset { up: 0, ..arrow };
@@ -218,23 +216,25 @@ impl Metric {
                 let squared_parts = parts / tiling.squared_cell().unsigned_abs();
                 (tiling.dot(arrow, arrow).unsigned_abs() * squared_parts).isqrt()
             }
-            (diagonals, Tiling::Square) => diagonals.combine_exact(half_cells(x), half_cells(y)),
+            (diagonals, Tiling::Square) => diagonals.combine_exact(in_parts(x), in_parts(y)),
             (_, Tiling::Hex) => {
-                // The coordinates on the three axes of a hex, in sixths of a step.
+                // The coordinates on the three axes of a hex, in twelfths of a step.
                 let axes = [3 * x - y, 2 * y, 3 * x + y];
-                let sixths = axes.map(i64::unsigned_abs).into_iter().max().unwrap_or(0);
-                u128::from(sixths) * u128::from(PARTS_OF_CELL / 6)
+                let twelfths = axes.map(i64::unsigned_abs).into_iter().max().unwrap_or(0);
+                u128::from(twelfths) * u128::from(PARTS_OF_CELL / 12)
             }
         };
         match self.vertical {
-            Some(vertical) => vertical.combine_exact(on_layer, half_cells(up)),
+            Some(vertical) => vertical.combine_exact(on_layer, in_parts(up)),
             None => on_layer,
         }
     }
 }
 
-/// How finely [`Metric::exact_length`] counts. A half cell or a sixth of a step, divided by 2 for
-/// each of two [`Diagonals::Alternating`], is a whole number of these parts.
+/// How finely [`Metric::exact_length`] counts. These are whole numbers of parts:
+///
+/// - half a column of squares, divided by 2 for each of two [`Diagonals::Alternating`];
+/// - a twelfth of a step on a hex grid, divided by 2 for one of them.
 const PARTS_OF_CELL: u32 = 24;
 
 /// An offset that is `scale` times as long as another one.

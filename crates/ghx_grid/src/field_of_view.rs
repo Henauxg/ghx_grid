@@ -99,7 +99,7 @@ impl<D: Copy> OutwardPaths<D> {
 
         let grid = map.grid();
         let tiling = grid.coord_system().tiling();
-        // `Tiling::steps_away` does not measure from the corner of a hex.
+        // `Tiling::steps_away` does not measure from a corner or a side of a hex.
         if tiling == Tiling::Hex && !from.is_centre() {
             return None;
         }
